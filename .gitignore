@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+.pytest_cache/
+
+# Streamlit / 环境
+.streamlit/secrets.toml
+.venv/
+venv/
+.conda/
+
+# 临时产物
+07_临时文件/
+**/*.log
+~$*
+*.tmp
+**/data/_v5_manifest.txt
+
+# LaTeX 中间文件（保留 main.tex / figures / PDF）
+03_报告/latex/*.aux
+03_报告/latex/*.log
+03_报告/latex/*.out
+03_报告/latex/*.toc
+03_报告/latex/*.lof
+03_报告/latex/*.lot
+03_报告/latex/main.pdf
+
+# 提交包（由其他目录复制生成，不入库避免重复）
+提交/
+
+# 本地个人署名配置（公开仓库不包含个人信息）
+02_代码/team_local.json
