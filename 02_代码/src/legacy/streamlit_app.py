@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
-"""FrictionLab AI 交互工作台（Streamlit）。
+"""FrictionLab AI 旧版 Streamlit 网页演示（已归档，不再作为主要交付入口）。
 
-启动：streamlit run src/app.py
+推荐使用本地桌面工作台：python src/desktop_app.py（或 启动工作台.bat）。
+本文件仅保留作课程对照，启动方式：streamlit run src/legacy/streamlit_app.py
+规则实现统一来自 core.rules，避免与桌面端出现逻辑分叉。
 """
 from __future__ import annotations
 
@@ -19,12 +21,13 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-SRC = Path(__file__).resolve().parent
-ROOT = SRC.parent
+SRC = Path(__file__).resolve().parents[1]   # src/
+ROOT = SRC.parent                           # 02_代码
 DATA = ROOT / "data"
 OUT = ROOT / "outputs"
 FIG = OUT / "figures"
 sys.path.insert(0, str(SRC))
+from core.rules import build_diagnostics as _core_build_diagnostics  # noqa: E402
 from inference import InferenceEngine, read_sensor_csv  # noqa: E402
 from io_utils import read_sensor_csv_bytes  # noqa: E402
 from motion3d import build_motion_figure  # noqa: E402
@@ -399,58 +402,8 @@ def page_browser(ds: pd.DataFrame):
 
 
 def _build_diagnostics(res, raw, minfo, N_val, qprob):
-    f = res.get("features", {})
-    items = []
-
-    def add(sev, title, txt):
-        items.append({"sev": sev, "title": title, "text": txt})
-
-    dt = float(f.get("meta_dt", res.get("dt", 0.0)) or 0.0)
-    dur = float(res.get("duration", 0.0) or 0.0)
-    spike = float(f.get("f_spike_ratio", 0.0) or 0.0)
-    pcv = float(f.get("f_plateau_cv", 0.0) or 0.0)
-    active_frac = float(f.get("f_act_frac", 0.0) or 0.0)
-    if dt > 0.25:
-        add("warn", "采样间隔偏大", f"中位采样间隔约 {dt:.2f} s，稳态平台细节可能不足；建议按 0.1–0.2 s（5–10 Hz）采集。")
-    if spike > 0.10:
-        add("warn", "尖峰比例偏高", f"Hampel 尖峰比例 {spike * 100:.1f}%，建议检查传感器接线、机械冲击与牵引启停瞬间。")
-    if pcv > 0.30:
-        add("warn", "稳态平台波动较大", f"自适应平台 CV = {pcv:.2f}，建议延长匀速牵引段，并检查冰面平整度与速度稳定性。")
-    if active_frac > 0.85:
-        add("warn", "静息段不足", f"活跃段占比 {active_frac * 100:.0f}%，建议在牵引前后各保留约 2 s 静息以稳定基线估计。")
-    if dur < 5:
-        add("warn", "记录时长偏短", f"有效时长约 {dur:.1f} s，建议延长采样以覆盖完整启动—稳态—停止过程。")
-    T = raw.get("T")
-    if T is None or np.isfinite(np.asarray(T, dtype=float)).mean() < 0.5:
-        add("warn", "温度通道缺失", "本次记录未检测到有效温度通道；建议人工记录温度变化，避免影响温控工况分析。")
-    comp = [res.get("pred_huber"), res.get("pred_gbr"), res.get("pred_rf")]
-    comp = [float(x) for x in comp if x is not None and np.isfinite(x)]
-    if len(comp) >= 3 and (max(comp) - min(comp)) > 0.015:
-        add("warn", "分量模型存在分歧", f"Physics-Huber / GBR / RF 读数范围 {min(comp):.4f}–{max(comp):.4f}（极差 {max(comp) - min(comp):.4f}），建议结合原始曲线复核稳态区间。")
-    if qprob >= 0.65:
-        add("danger", "质量风险较高", f"质量风险概率 {qprob * 100:.1f}%，建议重新测量或人工核对稳态平台后再采用该读数。")
-    elif qprob >= 0.35:
-        add("warn", "质量门提示复核", f"质量风险概率 {qprob * 100:.1f}%，建议对照原始曲线确认无明显尖峰、漂移或多事件干扰。")
-    fp = np.asarray(res.get("force_phys", []), dtype=float)
-    if fp.size >= 8:
-        thr = max(0.02, 0.35 * float(np.nanmax(fp)))
-        above = fp > thr
-        runs = []
-        s = None
-        for i, flag in enumerate(above):
-            if flag and s is None:
-                s = i
-            elif not flag and s is not None:
-                if i - s >= 2:
-                    runs.append((s, i))
-                s = None
-        if s is not None and len(above) - s >= 2:
-            runs.append((s, len(above)))
-        if len(runs) >= 2:
-            add("warn", "检测到多段牵引事件", f"力曲线中存在 {len(runs)} 个明显活跃段，建议按单次牵引切分后分别读数，或确认是否属于同一测量过程。")
-    if not items:
-        add("ok", "未发现明显质量风险", "采样间隔、平台稳定性、尖峰比例与温度通道均在合理范围，可按当前集成读数采用，并建议通过重复测量确认一致性。")
-    return items
+    """旧版网页演示的诊断统一委托 core.rules（与桌面端共用同一份规则）。"""
+    return _core_build_diagnostics(res, raw, qprob)
 
 
 def _render_diag(items):

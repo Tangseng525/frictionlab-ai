@@ -100,7 +100,7 @@ def build():
         slide = SLIDE_DIR / f"slide{i}.png"
         wav = TMP / f"voice_{i}.wav"
         cmd = ["ffmpeg", "-y", "-loop", "1", "-framerate", "25", "-i", str(slide), "-i", str(wav),
-               "-filter_complex", f"[1:a]apad=pad_dur=0.55[a];[0:v]scale=1280:720:flags=lanczos,format=yuv420p[v]",
+               "-filter_complex", "[1:a]apad=pad_dur=0.55[a];[0:v]scale=1280:720:flags=lanczos,format=yuv420p[v]",
                "-map", "[v]", "-map", "[a]", "-t", f"{dur:.3f}", "-r", "25",
                "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-c:a", "aac", "-b:a", "160k", str(seg)]
         r = subprocess.run(cmd, capture_output=True, timeout=120)

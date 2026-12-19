@@ -8,7 +8,10 @@
 - Python：3.12（Anaconda）
 - 核心依赖：见 [requirements.txt](requirements.txt)。实测版本：torch 2.14.1（CUDA 可用）、scikit-learn 1.5.1、pandas 2.2.2、numpy 1.26.4、scipy 1.13.1、matplotlib 3.9.2、plotly 5.24.1、PyQt5 5.15.10、opencv-python 4.10.0、joblib、python-docx、python-pptx；3D 影片由 Blender 5.3（Cycles OptiX GPU）离线渲染
 - 安装：`pip install -r requirements.txt`（无 GPU 时 PyTorch 自动使用 CPU）
-- 本地桌面工作台（推荐）：双击 `启动工作台.bat` 或运行 `python src/desktop_app.py`；全部推理在本机完成，不需要浏览器与网络
+- 本地桌面工作台（推荐）：优先运行打包版 `dist\FrictionLabAI\FrictionLabAI.exe`（或双击 `启动工作台.bat`，会自动优先调用 exe）；源码运行 `python src/desktop_app.py`。全部推理在本机完成，不需要浏览器与网络
+- 依赖分层：`requirements-app.txt`（轻量运行时，无 PyTorch，使用 ONNX Runtime 5 折 PGAP-Net）/ `requirements-dev.txt`（训练+报告+测试）/ `requirements-lock.txt`（锁定版本）；桌面端在无 PyTorch 环境自动切换 ONNX，数值与 PyTorch 一致（<1e-6）
+- 质量保障：`pytest -q`（单元 + 固定输入→固定输出回归 + offscreen UI 冒烟，共 11 项）；`ruff check src tests` 静态检查；GitHub Actions 配置见仓库 `.github/workflows/ci.yml`
+- 可选重新打包：`pip install -r requirements-app.txt pyinstaller && python packaging\build_exe.py`（输出 `dist/FrictionLabAI/FrictionLabAI.exe`，含图标、版本信息 2.1.0.0 与首次运行引导）
 
 ## 2. 数据获取与放置
 
@@ -57,12 +60,14 @@
     ├── interpret.py          E6 可解释性与误差分析、结果汇总
     ├── make_figures.py       出版级图表重绘（统一字体/配色/间距，避免重叠）
     ├── inference.py          集成模型 + PGAP-Net 5 折推理封装
+    ├── core/                 共享核心：paths.py（源码/打包路径）+ rules.py（阈值/诊断/不确定性/OOD/运动摘要）
+    ├── legacy/               归档的旧版 Streamlit 网页演示（诊断委托 core.rules）
     ├── motion3d.py           基于 CSV 的名义位移/微动重建（Plotly 场景 + 运动学摘要）
-    ├── desktop_theme.py      液态玻璃视觉系统：玻璃卡片、按钮、波浪图、环形图、直方图、水平条、视频面板
-    ├── desktop_app.py        本地桌面工作台（PyQt5：智能读数 / 批量分析 / 数据总览 / 模型与说明）
+    ├── desktop_theme.py      液态玻璃视觉系统：玻璃卡片、波纹图、环形图、直方图、水平条与 Motion3DPane 实时 3D 视口
+    ├── desktop_app.py        本地桌面工作台（PyQt5：智能读数 / 批量分析 / 数据总览 / 模型与说明；QThread 后台加载与推理、首次引导）
+    ├── export_pgap_onnx.py   导出 PGAP-Net 5 折 ONNX 与标准化统计量（无 PyTorch 兜底推理）
     ├── blender_scene.py      Blender 5.3 场景脚本（Cycles OptiX：金属滑块 + 冰面 + 150 帧动画）
     ├── prepare_blender_motion.py  由样例 020 生成 Blender 动画运动参数
-    ├── app.py                早期 Streamlit 网页演示版（可选）
     ├── team_config.py        署名隔离：默认匿名输出，仅本地 team_local.json 存在时生成署名提交版
     ├── report_template.tex   LaTeX 报告正文模板（XeLaTeX + ctexart）
     ├── build_report_latex.py LaTeX 报告生成、表格填充与编译（公开版 + 署名提交版）
@@ -105,6 +110,7 @@ streamlit run src/app.py
 
 可选重新渲染 3D 影片（需要本机 Blender 5.x 与 GPU）：
 ```bash
+python src/export_pgap_onnx.py           # 重新导出 ONNX 5 折（可选）
 python src/prepare_blender_motion.py 020
 blender -b --factory-startup -P src/blender_scene.py -- --mode anim --samples 36 --res 1280x720 --frames-dir ../07_临时文件/bl_frames
 # 再用 ffmpeg 将 frame_%04d.png 合成为 assets/blender/frictionlab_ice_slide.mp4

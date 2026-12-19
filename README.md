@@ -26,8 +26,9 @@ FrictionLab AI 面向全国大学生物理实验竞赛"金属与冰的摩擦系�
 - **严谨的数据工程**：408 个原始 CSV → SHA256 内容去重 229 条独立波形；发现并量化 v2 / APP / v5 三版标签差异（v2 与 APP 的 μ 相关系数仅 0.661），统一采用最新 v5 标签，并把标签版本差异写成"标签鲁棒性"分析。
 - **物理引导的模型设计**：`Physics-Huber` 仅使用 3 个活跃段分位特征（4 个参数）即达 MAE 0.0305；`PGAP-Net` 用弱监督稳态注意力 + 无自由参数的物理读数层 `μ = Σ α_t·((F_t − b)/N)` + 质量多任务头，注意力热图直接解释"模型看的是哪一段平台"。
 - **完整的实验矩阵 E1–E6**：主模型对比、输入消融、注意力消融（均匀/学习/Oracle）、评估协议与标签鲁棒性（随机 KFold / 分组 KFold / 留一族外推）、质量判别（含无监督对照）、可解释性与误差分析。
-- **本地桌面工作台（PyQt5 · 液态玻璃）**：智能读数（导入 CSV → 集成 μ → 质量门 → Blender 3D 影片 → 稳态注意力曲线 → 自动诊断 → JSON/CSV 导出）/ 批量分析（最多 30 个 CSV 或一键 6 条内置样例）/ 数据总览 / 模型与说明。深色冷调氛围背景 + 半透明玻璃卡片 + Inter / Inter Tight 字体 + 自绘图表，使用 4 枚 3D 玻璃图标；完全本地运行，数据不出本机，入口 `02_代码/启动工作台.bat`。
-- **Blender Cycles 3D 运动重建影片**：场景脚本化建模（磨砂冰面、拉丝金属滑块、铜质传感环、景深与虚化光斑），使用 Poly Haven CC0 HDRI（`studio_kontrast_04`）与 ambientCG CC0 PBR 贴图（`Ice003` / `Metal011`）；运动由样例 020 的力/惯性名义位移驱动，150 帧 · 1280×720 · 30 fps，桌面端用 OpenCV 逐帧循环播放（明确标注“名义位移重建，非真实位移计量”）。
+- **本地桌面工作台（PyQt5 · 液态玻璃 · 独立打包）**：智能读数（导入 CSV → 集成 μ + 近似 90% 区间 + 分布外提示 → 质量门 → **按当前 CSV 实时重建的 3D 视口** → 稳态注意力曲线 → 自动诊断 → JSON/CSV 导出）/ 批量分析（最多 30 个 CSV 或一键 6 条内置样例，后台线程执行）/ 数据总览 / 模型与说明。深色冷调氛围背景 + 半透明玻璃卡片 + Inter / Inter Tight 字体 + 自绘图表，使用 4 枚 3D 玻璃图标；完全本地运行，数据不出本机，入口 `02_代码/启动工作台.bat`。
+- **CSV 驱动的实时 3D 运动重建**：桌面 3D 视口（30 fps 软件透视投影）读取**当前样例或上传 CSV** 经 `reconstruct_motion` 得到的推进/竖向微动/横向摆动/归一化推力序列，实时绘制冰面轨道、金属滑块位姿、稳态高权轨迹（琥珀色）与推力箭头——切换文件即完全重建，而非固定演示视频。
+- **Blender Cycles 参考影片与素材**：`src/blender_scene.py` 程序化建模磨砂冰面、拉丝金属滑块、铜质传感环与景深光斑（Poly Haven CC0 HDRI `studio_kontrast_04`、ambientCG CC0 PBR `Ice003`/`Metal011`），渲染 150 帧 1280×720 参考片；其冷调虚化帧用作视口背景，可通过“模型与说明”页按钮用系统播放器观看。
 
 ![智能读数](06_截图/01_智能读数.png)
 ![批量分析](06_截图/02_批量分析.png)
@@ -41,9 +42,13 @@ FrictionLab AI 面向全国大学生物理实验竞赛"金属与冰的摩擦系�
 ├── 01_资料/               课程资料与模板（按需放入）
 ├── 02_代码/               代码、数据、模型与结果（运行说明见 02_代码/README.md）
 │   ├── src/               数据工程、特征、模型、解释、桌面工作台、Blender 场景、报告/PPT 脚本
+│   │   ├── core/          共享业务规则（质量阈值/诊断/不确定性/OOD）与路径解析（源码与打包通用）
+│   │   └── legacy/        归档的旧版 Streamlit 网页演示
+│   ├── tests/             pytest 单测、固定输入→固定输出回归、offscreen UI 冒烟测试
+│   ├── packaging/         PyInstaller 打包脚本、Windows 版本信息与图标资源
 │   ├── data/              229 条独立波形、v5 标签、96 维特征、重采样张量
-│   ├── assets/            Blender 影片与海报、CC0 HDRI/PBR、Inter 字体、3D 玻璃图标（来源见 assets/CREDITS.md）
-│   └── outputs/           审计产物、指标、OOF 预测、模型工件、图表
+│   ├── assets/            Blender 参考影片与海报、CC0 HDRI/PBR、Inter 字体、3D 玻璃图标（来源见 assets/CREDITS.md）
+│   └── outputs/           审计产物、指标、OOF 预测、模型工件（.pt/.onnx）、图表
 ├── 03_报告/               最终报告（LaTeX 源码 + 编译 PDF）
 │   └── latex/             main.tex、figures/（可用 XeLaTeX 重新编译）
 ├── 04_PPT/                汇报 PPT（16 页，16:9 分析型研报风格）
@@ -56,8 +61,15 @@ FrictionLab AI 面向全国大学生物理实验竞赛"金属与冰的摩擦系�
 
 ```bash
 cd 02_代码
-pip install -r requirements.txt
-python src/desktop_app.py           # 启动本地桌面工作台（或直接双击 启动工作台.bat）
+# 方式 A（推荐）：直接运行已打包的独立应用（无需安装 Python）
+dist\FrictionLabAI\FrictionLabAI.exe
+
+# 方式 B：源码运行（只装桌面端轻量依赖，不含 PyTorch，自动使用 ONNX Runtime 5 折 PGAP-Net）
+pip install -r requirements-app.txt
+python src/desktop_app.py           # 或双击 启动工作台.bat（优先调用已打包 exe）
+
+# 方式 C：完整开发/复现环境（训练、图表、报告、测试）
+pip install -r requirements-dev.txt   # 或 requirements.txt（等价）；锁定版本见 requirements-lock.txt
 ```
 
 完整复现（数据工程 → 经典基线 → 深度模型 → PGAP-Net → 可解释分析 → 图表/报告/PPT）：
@@ -74,11 +86,21 @@ python src/build_report_latex.py    # LaTeX 报告（默认匿名公开版，同
 python src/build_ppt.py             # 16 页汇报 PPT（默认匿名公开版；--personal 生成署名版）
 ```
 
-> 早期 Streamlit 网页演示版仍保留在 `src/app.py`（`streamlit run src/app.py`），仅作可选入口；推荐使用本地桌面工作台。
+> 早期 Streamlit 网页演示版已归档到 `src/legacy/streamlit_app.py`（`streamlit run src/legacy/streamlit_app.py`），仅供对照，不再维护；其诊断规则已统一委托 `src/core/rules.py`。
 > 3D 影片重新渲染（可选）：`blender -b --factory-startup -P src/blender_scene.py -- --mode anim --frames-dir <目录>`，再用 ffmpeg 合成 MP4；详见 `src/blender_scene.py` 文件头说明。
-> 公开仓库不包含个人身份信息：带署名的报告 / PPT 由本地 `02_代码/team_local.json`（已 gitignore）生成到 `提交/`，默认输出均为匿名“FrictionLab AI 项目组”。
+> 公开仓库不包含个人身份信息：带署名的报告 / PPT 由本地 `02_代码/team_local.json`（已 gitignore）生成到 `提交/`，默认输出均为匿名“FrictionLab AI 项目组”；本地打包与测试命令见下文“工程化与验证”。
 
 详细入口、输出说明与可复现性设置见 [02_代码/README.md](02_代码/README.md)。
+
+## 工程化与验证
+
+- **独立桌面软件**：PyQt5 界面通过 PyInstaller 打包为 `dist/FrictionLabAI/FrictionLabAI.exe`（onedir，内嵌图标与 `2.1.0.0` 版本信息、首次运行引导）；推理不依赖 PyTorch —— `inference.py` 优先使用 PyTorch，缺失时自动切换 ONNX Runtime（5 折 PGAP-Net 已导出为 `outputs/models/pgap_seed42_fold*.onnx`，数值误差 < 1e-6）；源码与打包版共用 `src/core/paths.py` 路径解析。打包脚本：`python packaging/build_exe.py`。
+- **非阻塞启动与交互**：启动画面极简（Logo + 一行状态 + 进度条），模型由 `EngineLoader(QThread)` 在后台分步加载（进度回调到启动页）；单样本读数与批量分析分别在 `PredictWorker` / `BatchWorker` 线程中执行（推理引擎加锁），界面不再假死；移除了全局鼠标事件过滤，3D 视口缓存背景图层，交互流畅。
+- **单一规则来源**：质量阈值（35%/65%）、自动诊断、近似 90% 区间、OOD 提示与名义位移摘要集中在 `src/core/rules.py`；桌面端、旧版网页与测试共用同一实现，并写入 JSON 导出与界面。
+- **测试与 CI**：`pytest` 共 11 项 —— 规则单测、固定输入→固定输出回归（样例 000/020 的 6 个读数落点）、PyTorch↔ONNX 一致性、上传路径确定性、offscreen UI 冒烟（自动截取 4 页）；GitHub Actions（`.github/workflows/ci.yml`）包含 `ruff` 静态检查与无 PyTorch 的 pytest 任务；`pyproject.toml` 统一 ruff / pytest / mypy 配置。
+- **依赖与锁定**：`requirements-app.txt`（轻量运行时：numpy/pandas/scipy/sklearn/PyQt5/onnxruntime）、`requirements-dev.txt`（训练+图表+报告+测试）、`requirements.txt`（兼容入口=dev）、`requirements-lock.txt`（实测版本锁定）。
+- **界面不确定性表达**：主读数下方显示“近似 90% 区间”（由分组 OOF 残差 RMSE 0.0394/0.0501 与分量模型分歧启发式合成，并注明非严格共形预测）与 OOD 胶囊（已知样例“分布内”；上传文件/启发式基线提示“分布外风险”并说明原因）；质量门卡片展示阈值规则与来源。
+- **许可提示**：PyQt5 为 GPL v3，课程/开源使用无碍；若未来闭源商用分发，建议改用 LGPL 的 PySide6。
 
 ## 报告与汇报
 
@@ -95,19 +117,19 @@ python src/build_ppt.py             # 16 页汇报 PPT（默认匿名公开版�
 | 建模与评估 | 数据工程与特征工程；模型训练、消融与评估；可解释性分析与稳态注意力研究 |
 | 系统与文档 | 文献与开源工作调研；图表与可视化设计；工作台开发与测试；报告与 PPT 整理 |
 
-## 更新说明（2026-12-19 修订）
+## 更新说明（2026-12-19 v2.1）
 
-- **本地桌面应用**：新增 PyQt5 桌面工作台 `src/desktop_app.py`（入口 `启动工作台.bat`），将原网页演示升级为可本地部署的应用：深色冷调背景 + 液态玻璃卡片 + Inter / Inter Tight 字体 + 4 枚 3D 玻璃导航图标 + 自绘波浪信号图 / 环形图 / 直方图 / 水平条；4 个页面（智能读数、批量分析、数据总览、模型与说明），支持样例 / 导入 CSV、质量门、自动诊断、JSON / 运动学 / 批量 CSV 导出。
-- **Blender 3D 影片**：新增 `src/prepare_blender_motion.py` 与 `src/blender_scene.py`，在 Blender 5.3 Cycles（OptiX GPU）中程序化建模并渲染 150 帧 1280×720 影片（`assets/blender/frictionlab_ice_slide.mp4`）：磨砂冰面 + 拉丝金属滑块 + 景深与虚化光斑；使用 Poly Haven `studio_kontrast_04` HDRI 与 ambientCG `Ice003` / `Metal011` PBR 贴图（均为 CC0），替换原先简陋的 Plotly 方块搭建；桌面端用 OpenCV 逐帧循环播放，支持播放 / 暂停 / 进度拖动。
-- **素材与字体**：下载并整理 Inter / Inter Tight / JetBrains Mono（SIL OFL，生成静态字重）、CC0 HDRI/PBR 贴图与 AI 生成的 3D 玻璃图标（透明 PNG）；来源与许可记录在 `02_代码/assets/CREDITS.md`。
-- **界面重设计**：整体重做桌面端视觉与信息层级（大字号 μ 读数、质量门卡片、稳态区间注意力曲线、Blender 影窗、诊断列表），所有界面元素按设备像素比渲染，截图分辨率 2464×1480。
-- **隐私与仓库清理**：公开仓库与提交历史中不再包含成员姓名、学号与个人邮箱；署名版报告 / PPT 改由本地 gitignore 配置生成到 `提交/`，仓库内报告、PPT、README 与代码均为匿名版本；同时修正报告中过期的 μ 标签统计（均值 0.1248、标准差 0.0710、中位 0.1124、范围 0.030–0.484）。
-- **文档同步**：报告第 4.8 节、摘要、结论与附录、PPT 第 3/4/5/12/13/14/15/16 页与 README 全部改为桌面工作台 + Blender 3D 叙事，并重绘架构图。
+- **CSV 实时 3D 运动重建**：新增 `Motion3DPane`（软件透视投影 + 金属/冰面材质感绘制，30 fps，缓存背景图层）：按**当前 CSV** 的推进/竖向微动/横向摆动/归一化推力实时更新滑块位姿、轨迹（稳态段琥珀着色）、推力箭头与时间轴；支持播放/暂停/拖动与随文件切换自动重算。Blender Cycles 150 帧参考影片保留为概念片（可在“模型与说明”页打开）。
+- **独立桌面软件与首次引导**：新增 `packaging/build_exe.py`（PyInstaller onedir、版本信息 `2.1.0.0`、图标、内嵌数据/模型/素材）；模型改由 `EngineLoader(QThread)` 后台分步加载，启动页简化为 Logo + 单行状态 + 进度条；首次运行显示三步引导（可在 `%APPDATA%/FrictionLabAI/config.json` 记录）。新增 `outputs/models/pgap_seed42_fold*.onnx`，无 PyTorch 环境自动使用 ONNX Runtime，数值与 PyTorch 一致（<1e-6）。
+- **性能与响应修复**：移除全局鼠标移动过滤与逐帧背景缩放（修复卡顿）；单样本推理与批量分析迁移到后台线程（`PredictWorker` / `BatchWorker`），计算期间禁用相关控件并显示状态提示，解决“点按钮没反应”。
+- **工程化**：新增 `src/core/`（`paths.py` 统一源码/打包路径；`rules.py` 统一阈值/诊断/区间/OOD）、`src/legacy/` 归档 Streamlit 旧版（诊断委托 core）；`tests/` 11 项 pytest（含固定输入→输出回归与 offscreen UI 冒烟）；`.github/workflows/ci.yml`；`pyproject.toml`；`requirements-app.txt` / `requirements-dev.txt` / `requirements-lock.txt`；`torch.load(..., weights_only=True)` 安全加载。
+- **不确定性与边界**：界面新增近似 90% 区间、OOD 提示（上传文件/启发式基线显式告警）与质量阈值来源说明，并写入 JSON 导出；3D 影片与视口均标注“名义位移重建，非真实位移计量”。
+- **隐私与仓库重建**：公开仓库已重建为匿名历史（唯一作者 `FrictionLab AI <frictionlab-ai@users.noreply.github.com>`，旧提交对象不再公开可访问）；署名版报告 / PPT 仅由本地 gitignore 的 `team_local.json` 生成到 `提交/`；修正报告中过期 μ 统计（均值 0.1248、标准差 0.0710、中位 0.1124、范围 0.030–0.484）。
 - 视频：按用户要求暂未生成，`05_视频/` 目录留空。
 
 ## 数据与声明
 
 - 数据来自全国大学生物理实验竞赛（创新）"金属与冰的摩擦系数测量"自研装置，仅用于课程学习与科研交流。
 - μ 标签由规则测量管线 v5 生成，不是独立计量金标准；上传新文件的基线估计为启发式实现。本工具仅用于教学/科研辅助，**不替代计量校准**。
-- 3D 影片为基于力累积与惯性微动的**名义位移重建演示**（Blender Cycles 离线渲染，样例 020），不含位移编码器或高速相机的真实运动测量。
+- 3D 视口与 Blender 参考影片均为基于力累积与惯性微动的**名义位移重建演示**，不含位移编码器或高速相机的真实运动测量；参考影片为样例 020 的离线渲染。
 - 主要参考：Liefferink et al., *Phys. Rev. X* 11, 011025 (2021)；相关开源仓库与工具（IcesAEs、ice-friction、ML-Tribo、EDM-Hierarchical-ML、torch-friction 等）详见报告参考文献与 `00_规划/课题调研与设计方案.md`。

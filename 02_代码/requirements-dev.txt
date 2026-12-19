@@ -1,0 +1,26 @@
+# 开发 / 复现 / 报告与 PPT 生成 / 测试依赖（桌面端 + 训练 + 文档）
+-r requirements-app.txt
+
+# 训练、消融与可解释性（CUDA 版本按本机环境安装；CPU 环境可安装 PyTorch CPU wheel）
+torch>=2.1
+
+# ONNX 导出（与 onnx 1.17 兼容；生成轻量推理模型 outputs/models/*.onnx）
+onnx==1.17.0
+
+# 图表与报告 / PPT 生成
+matplotlib==3.9.2
+seaborn==0.13.2
+plotly==5.24.1
+pillow==10.4.0
+python-docx==1.2.0
+python-pptx==1.0.2
+openpyxl==3.1.5
+imageio==2.33.1
+imageio-ffmpeg==0.6.0
+
+# 归档的旧版 Streamlit 网页演示（可选）
+streamlit==1.37.1
+
+# 测试与静态检查
+pytest==7.4.4
+mypy==1.11.2

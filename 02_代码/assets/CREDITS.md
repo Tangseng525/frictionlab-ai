@@ -30,10 +30,10 @@
 
 ## 开源软件
 
-- PyQt5 5.15（GPL v3）与 Qt 5.15（LGPL v3）— 桌面应用框架
-- OpenCV 4.x（Apache 2.0）— 3D 影片逐帧解码
+- PyQt5 5.15（GPL v3）与 Qt 5.15（LGPL v3）— 桌面应用框架。注意：PyQt5 为 GPL，课程/开源使用无碍；如未来闭源商用分发，建议迁移至 LGPL 的 PySide6。
+- ONNX Runtime 1.20（MIT）— 无 PyTorch 环境的 PGAP-Net 5 折推理（`outputs/models/pgap_seed42_fold*.onnx`，数值与 PyTorch 一致）；旧版视频面板已移除
 - NumPy / pandas / SciPy / scikit-learn / joblib / PyTorch — 机器学习与数据处理
 - Blender 5.3（GPL）— 3D 场景建模、动画与 Cycles 渲染
 - Matplotlib / Plotly / Streamlit — 报告图表与早期网页演示版
 
-> 说明：3D 影片是依据 CSV 力信号与惯性通道重建的**名义位移可视化演示**，不能替代位移编码器或高速相机的真实运动计量。
+> 说明：桌面 3D 视口按当前 CSV 的力与惯性信号实时重建（`Motion3DPane`，30 fps 软件投影），Blender Cycles 参考影片为样例 020 的离线渲染；两者均为**名义位移可视化演示**，不能替代位移编码器或高速相机的真实运动计量。

@@ -1,0 +1,12 @@
+# FrictionLab AI 桌面工作台运行时依赖（本地推理，无需 PyTorch / 浏览器）
+# 推理默认优先使用 PyTorch（若已安装），否则自动使用 ONNX Runtime 5 折 PGAP-Net。
+numpy==1.26.4
+pandas==2.2.2
+scipy==1.13.1
+scikit-learn==1.5.1
+joblib==1.4.2
+threadpoolctl==3.5.0
+PyQt5==5.15.10
+PyQt5-sip==12.13.0
+onnxruntime==1.20.1
+protobuf==5.29.6

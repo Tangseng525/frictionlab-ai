@@ -1,0 +1,27 @@
+[project]
+name = "frictionlab-ai"
+version = "2.1.0"
+description = "FrictionLab AI: ice-metal friction coefficient prediction, signal quality assessment and CSV-driven 3D reconstruction"
+requires-python = ">=3.10"
+
+[tool.ruff]
+line-length = 130
+target-version = "py310"
+exclude = ["src/legacy", "build", "dist", "assets"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501", "E402", "E701", "E702", "F401", "F841", "E722", "W291", "W293", "E731"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "ui: desktop UI smoke test (launches the PyQt5 window offscreen)",
+    "regression: fixed-input -> fixed-output numerical regression tests",
+]
+
+[tool.mypy]
+python_version = "3.10"
+ignore_missing_imports = true
+files = ["src/core"]

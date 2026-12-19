@@ -32,3 +32,9 @@ venv/
 
 # 本地个人署名配置（公开仓库不包含个人信息）
 02_代码/team_local.json
+
+# PyInstaller 构建产物（体积大，按 packaging/build_exe.bat 本地重建）
+02_代码/build/
+02_代码/dist/
+02_代码/*.spec
+02_代码/build_log.txt

@@ -10,19 +10,22 @@
 from __future__ import annotations
 
 import math
+import sys
 from pathlib import Path
 
 import numpy as np
 from PyQt5.QtCore import (QEvent, QObject, QPoint, QPointF, QPropertyAnimation, QRect, QRectF, QSize,
                           QTimer, QVariantAnimation, Qt, pyqtSignal, QEasingCurve)
 from PyQt5.QtGui import (QBrush, QColor, QCursor, QFont, QFontDatabase, QImage, QLinearGradient,
-                         QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QIcon)
-from PyQt5.QtWidgets import (QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QPushButton,
+                         QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient, QIcon)
+from PyQt5.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QPushButton,
                              QSizePolicy, QSlider, QVBoxLayout, QWidget, QSpacerItem)
 
 SRC = Path(__file__).resolve().parent
-ROOT = SRC.parent
-ASSETS = ROOT / "assets"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+from core.paths import ASSETS, ROOT  # noqa: E402
+
 ICON_DIR = ASSETS / "icons"
 UI_DIR = ASSETS / "ui"
 BLENDER_DIR = ASSETS / "blender"
@@ -937,157 +940,6 @@ class HBarWidget(QWidget):
         p.end()
 
 
-# ----------------------------------------------------------------------------- 3D 视频面板（OpenCV 解码）
-class VideoPane(QWidget):
-    """自绘 3D 影片面板：OpenCV 逐帧解码（避免平台编解码器依赖），支持播放/暂停/拖动。"""
-
-    state_changed = pyqtSignal(bool)
-
-    def __init__(self, video_path: Path | None, poster_path: Path | None, parent=None):
-        super().__init__(parent)
-        self.setMinimumHeight(170)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.setCursor(Qt.PointingHandCursor)
-        self.cap = None
-        self.n_frames = 0
-        self.fps = 30.0
-        self.frame_idx = 0
-        self.playing = False
-        self._qimg: QImage | None = None
-        self.poster = QPixmap(str(poster_path)) if poster_path and Path(poster_path).exists() else QPixmap()
-        self._timer = QTimer(self)
-        self._timer.timeout.connect(self._tick)
-        if video_path and Path(video_path).exists():
-            try:
-                import cv2
-                self.cap = cv2.VideoCapture(str(video_path))
-                self.n_frames = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
-                fps = float(self.cap.get(cv2.CAP_PROP_FPS)) or 30.0
-                self.fps = max(12.0, min(60.0, fps))
-                if self.n_frames > 0:
-                    self._load_frame(0)
-                    self._timer.setInterval(int(1000 / self.fps))
-            except Exception:
-                self.cap = None
-
-    def _load_frame(self, idx: int):
-        if self.cap is None or self.n_frames <= 0:
-            return
-        idx = max(0, min(self.n_frames - 1, idx))
-        try:
-            import cv2
-            self.cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
-            ok, frame = self.cap.read()
-            if ok and frame is not None:
-                rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                h, w, _ = rgb.shape
-                self._qimg = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
-                self.frame_idx = idx
-        except Exception:
-            pass
-
-    def _tick(self):
-        if self.cap is None or self.n_frames <= 0:
-            return
-        nxt = self.frame_idx + 1
-        if nxt >= self.n_frames:
-            nxt = 0
-        self._load_frame(nxt)
-        self.update()
-
-    def toggle(self):
-        if self.cap is None:
-            return
-        self.set_playing(not self.playing)
-
-    def set_playing(self, playing: bool):
-        if self.cap is None:
-            playing = False
-        self.playing = playing
-        if playing:
-            self._timer.start()
-        else:
-            self._timer.stop()
-        self.state_changed.emit(self.playing)
-        self.update()
-
-    def seek(self, frac: float):
-        if self.cap is None or self.n_frames <= 0:
-            return
-        idx = int(max(0.0, min(0.999, frac)) * (self.n_frames - 1))
-        self._load_frame(idx)
-        self.update()
-
-    def position_frac(self) -> float:
-        if self.n_frames <= 0:
-            return 0.0
-        return self.frame_idx / max(1, self.n_frames - 1)
-
-    def duration_s(self) -> float:
-        return self.n_frames / self.fps if self.n_frames > 0 else 0.0
-
-    def mouseReleaseEvent(self, e):
-        if e.button() == Qt.LeftButton and self.rect().contains(e.pos()):
-            self.toggle()
-
-    def paintEvent(self, e):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing, True)
-        p.setRenderHint(QPainter.SmoothPixmapTransform, True)
-        w, h = self.width(), self.height()
-        clip = QPainterPath()
-        clip.addRoundedRect(QRectF(self.rect()), 16, 16)
-        p.setClipPath(clip)
-        p.fillRect(self.rect(), QColor(4, 16, 26))
-        # 画面（cover 缩放）
-        src = self._qimg if self._qimg is not None else None
-        if src is not None:
-            sc = max(w / src.width(), h / src.height())
-            dw, dh = src.width() * sc, src.height() * sc
-            p.drawImage(QRectF((w - dw) / 2, (h - dh) / 2, dw, dh), src)
-        elif not self.poster.isNull():
-            sc = max(w / self.poster.width(), h / self.poster.height())
-            dw, dh = self.poster.width() * sc, self.poster.height() * sc
-            p.drawPixmap(QRectF((w - dw) / 2, (h - dh) / 2, dw, dh), self.poster, QRectF(self.poster.rect()))
-        # 上下渐变压暗
-        gtop = QLinearGradient(0, 0, 0, 46)
-        gtop.setColorAt(0, QColor(4, 16, 26, 150)); gtop.setColorAt(1, QColor(4, 16, 26, 0))
-        p.fillRect(QRectF(0, 0, w, 46), QBrush(gtop))
-        gbot = QLinearGradient(0, h - 58, 0, h)
-        gbot.setColorAt(0, QColor(4, 16, 26, 0)); gbot.setColorAt(1, QColor(4, 16, 26, 170))
-        p.fillRect(QRectF(0, h - 58, w, 58), QBrush(gbot))
-        # 顶部标签
-        p.setFont(font(10.5, 600))
-        chip = QRectF(10, 10, 158, 24)
-        p.setPen(Qt.NoPen); p.setBrush(QColor(4, 18, 30, 130))
-        p.drawRoundedRect(chip, 12, 12)
-        p.setPen(QColor(255, 255, 255, 230))
-        p.drawText(chip, Qt.AlignCenter, "BLENDER CYCLES · 30 FPS")
-        # 底部右侧说明
-        txt = "名义位移重建 · 样例 020"
-        fm = p.fontMetrics()
-        cw = fm.horizontalAdvance(txt) + 22
-        chip2 = QRectF(w - cw - 10, h - 32, cw, 22)
-        p.setPen(Qt.NoPen); p.setBrush(QColor(4, 18, 30, 120))
-        p.drawRoundedRect(chip2, 11, 11)
-        p.setPen(QColor(255, 255, 255, 210))
-        p.drawText(chip2, Qt.AlignCenter, txt)
-        # 暂停时的中心播放按钮
-        if not self.playing:
-            c = QPointF(w / 2, h / 2)
-            p.setPen(QPen(QColor(255, 255, 255, 110), 1.2))
-            p.setBrush(QColor(8, 26, 40, 140))
-            p.drawEllipse(c, 27, 27)
-            tri = QPainterPath()
-            tri.moveTo(c.x() - 7, c.y() - 11)
-            tri.lineTo(c.x() + 12, c.y())
-            tri.lineTo(c.x() - 7, c.y() + 11)
-            tri.closeSubpath()
-            p.setPen(Qt.NoPen); p.setBrush(QColor(255, 255, 255, 240))
-            p.drawPath(tri)
-        p.end()
-
-
 class GlassSlider(QSlider):
     def __init__(self, parent=None):
         super().__init__(Qt.Horizontal, parent)
@@ -1101,3 +953,433 @@ class GlassSlider(QSlider):
                                          background: white; border: 1px solid rgba(255,255,255,0.9); }
             QSlider::handle:horizontal:hover { background: #CFFAFE; }
         """)
+
+
+# ----------------------------------------------------------------------------- CSV 驱动的实时 3D 运动重建视口
+class Motion3DPane(QWidget):
+    """按当前 CSV 的运动学重建结果实时绘制 3D 冰面滑块场景（30 fps，软件透视投影）。
+
+    输入来自 motion3d.reconstruct_motion(raw, baseline, normal_force)：
+    progress（名义累积位移 0→1）、lift（竖向微动）、lateral（横向摆动）、force_norm01（归一化推力）、
+    alpha（PGAP-Net 稳态注意力，可选，用于把稳态区段轨迹染成琥珀色）。
+    与固定视频不同：切换样例或导入新 CSV 时，滑块位姿、轨迹、箭头长度与时间轴都会随数据重新计算。
+    """
+
+    state_changed = pyqtSignal(bool)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumHeight(172)
+        self.setMaximumHeight(206)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setCursor(Qt.PointingHandCursor)
+        self.backdrop = QPixmap(str(UI_DIR / "backdrop.jpg"))
+        self._bg_cache: QPixmap | None = None
+        self._bg_size = (-1, -1)
+        self.t = np.zeros(2)
+        self.progress = np.zeros(2)
+        self.lift = np.zeros(2)
+        self.lateral = np.zeros(2)
+        self.force = np.zeros(2)
+        self.vel = np.zeros(2)
+        self.alpha = None
+        self.duration = 0.0
+        self.sample_label = "等待数据"
+        self.loaded = False
+        self.n_frames = 150
+        self.frame = 0.0
+        self.playing = False
+        self.fps = 30.0
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._tick)
+        self._timer.setInterval(int(1000 / self.fps))
+
+    # ---------- 数据接口
+    @staticmethod
+    def _smooth(x: np.ndarray, k: int = 5) -> np.ndarray:
+        if len(x) < 3:
+            return x
+        k = max(1, min(k, len(x)))
+        pad = k // 2
+        xp = np.pad(x, (pad, pad), mode="edge")
+        return np.convolve(xp, np.ones(k) / k, mode="valid")[:len(x)]
+
+    def set_data(self, raw: dict, baseline: float, normal_force: float = 3.85, alpha=None,
+                 sample_label: str = "样例"):
+        from motion3d import reconstruct_motion
+        try:
+            m = reconstruct_motion(raw, float(baseline), normal_force=float(normal_force), n_frames=160)
+        except Exception:
+            self.loaded = False
+            self.update()
+            return
+        t = np.asarray(m["t"], dtype=float)
+        prog = np.asarray(m["progress"], dtype=float)
+        pmin, pmax = float(np.nanmin(prog)), float(np.nanmax(prog))
+        prog = np.clip((prog - pmin) / max(pmax - pmin, 1e-9), 0.0, 1.0)
+        self.t = t
+        self.progress = self._smooth(prog, 5)
+        self.lift = self._smooth(np.asarray(m["lift"], dtype=float), 5)
+        self.lateral = self._smooth(np.asarray(m["lateral"], dtype=float), 5)
+        self.force = self._smooth(np.asarray(m["force_norm01"], dtype=float), 5)
+        vel = m.get("vel_norm")
+        self.vel = np.asarray(vel, dtype=float) if vel is not None and len(vel) == len(t) else np.gradient(self.progress)
+        if alpha is not None and len(alpha) > 1:
+            self.alpha = np.interp(np.linspace(0, 1, len(t)), np.linspace(0, 1, len(alpha)), np.asarray(alpha, dtype=float))
+        else:
+            self.alpha = None
+        self.duration = float(t[-1] - t[0]) if len(t) > 1 else 0.0
+        self.sample_label = sample_label
+        self.loaded = True
+        self.frame = 0.0
+        self.set_playing(True)
+        self.update()
+
+    def set_playing(self, playing: bool):
+        self.playing = bool(playing) and self.loaded
+        if self.playing:
+            self._timer.start()
+        else:
+            self._timer.stop()
+        self.state_changed.emit(self.playing)
+        self.update()
+
+    def toggle(self):
+        if self.loaded:
+            self.set_playing(not self.playing)
+
+    def seek(self, frac: float):
+        if not self.loaded:
+            return
+        self.frame = float(np.clip(frac, 0.0, 1.0)) * (self.n_frames - 1)
+        self.update()
+
+    def position_frac(self) -> float:
+        if not self.loaded or self.n_frames <= 1:
+            return 0.0
+        return float(self.frame / (self.n_frames - 1))
+
+    def _tick(self):
+        if not self.loaded:
+            return
+        self.frame += 1.0
+        if self.frame >= self.n_frames - 1:
+            self.frame = 0.0
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.pos()):
+            self.toggle()
+
+    # ---------- 采样与投影
+    def _at(self, arr: np.ndarray, u: float) -> float:
+        n = len(arr)
+        if n == 0:
+            return 0.0
+        x = float(np.clip(u, 0.0, 1.0)) * (n - 1)
+        i = int(np.floor(x))
+        j = min(i + 1, n - 1)
+        f = x - i
+        return float(arr[i] * (1 - f) + arr[j] * f)
+
+    @staticmethod
+    def _rot(yaw: float, pitch: float, roll: float) -> np.ndarray:
+        cy, sy = math.cos(yaw), math.sin(yaw)
+        cp, sp = math.cos(pitch), math.sin(pitch)
+        cr, sr = math.cos(roll), math.sin(roll)
+        rz = np.array([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]])
+        ry = np.array([[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]])
+        rx = np.array([[1, 0, 0], [0, cr, -sr], [0, sr, cr]])
+        return rz @ ry @ rx
+
+    def _ensure_bg(self, w: float, h: float):
+        key = (int(round(w)), int(round(h)))
+        if self._bg_cache is not None and self._bg_size == key:
+            return
+        dpr = max(1.0, float(self.devicePixelRatioF()))
+        pm = QPixmap(int(round(w * dpr)), int(round(h * dpr)))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(QColor(4, 16, 26))
+        qp = QPainter(pm)
+        qp.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        if not self.backdrop.isNull():
+            sc = max(w / self.backdrop.width(), h / self.backdrop.height())
+            dw, dh = self.backdrop.width() * sc, self.backdrop.height() * sc
+            qp.setOpacity(0.62)
+            qp.drawPixmap(QRectF((w - dw) / 2, (h - dh) / 2, dw, dh), self.backdrop, QRectF(self.backdrop.rect()))
+            qp.setOpacity(1.0)
+        og = QLinearGradient(0, 0, 0, h)
+        og.setColorAt(0.0, QColor(4, 16, 26, 120)); og.setColorAt(0.5, QColor(4, 16, 26, 60)); og.setColorAt(1.0, QColor(4, 16, 26, 150))
+        qp.fillRect(QRectF(0, 0, w, h), QBrush(og))
+        qp.end()
+        self._bg_cache = pm
+        self._bg_size = key
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        w, h = float(self.width()), float(self.height())
+        clip = QPainterPath()
+        clip.addRoundedRect(QRectF(0, 0, w, h), 16, 16)
+        p.setClipPath(clip)
+        # 背景使用按尺寸缓存的离屏图层（避免每帧缩放 1600×900 背景导致卡顿）
+        self._ensure_bg(w, h)
+        p.drawPixmap(0, 0, self._bg_cache)
+
+        if not self.loaded:
+            p.setPen(QColor(255, 255, 255, 190)); p.setFont(font(12.5, 500))
+            p.drawText(QRectF(0, 0, w, h), Qt.AlignCenter, "等待当前 CSV 的运动学重建…")
+            p.end()
+            return
+
+        u = float(np.clip(self.frame / (self.n_frames - 1), 0.0, 1.0))
+        prog = self._at(self.progress, u)
+        lift = self._at(self.lift, u)
+        lat = self._at(self.lateral, u)
+        vel = self._at(self.vel, u)
+        frc = self._at(self.force, u)
+        fmax = max(float(np.nanmax(self.force)), 1e-6)
+        cur_t = self._at(self.t, u) - float(self.t[0]) if len(self.t) else 0.0
+
+        # 世界坐标：轨道沿 X，冰面 z=0.46
+        Z_ICE = 0.46
+        bx = -2.35 + 4.70 * prog
+        by = float(np.clip(lat * 1.8, -0.22, 0.22))
+        bz = Z_ICE + float(np.clip(lift, 0, 0.08)) * 0.55
+        eye = np.array([bx * 0.32 - 0.50, -3.85, 1.82])
+        target = np.array([bx * 0.86 + 0.08, 0.02, 0.54])
+        fwd = target - eye; fwd /= np.linalg.norm(fwd)
+        right = np.cross(np.array([0.0, 0.0, 1.0]), fwd); right /= np.linalg.norm(right)
+        up = np.cross(fwd, right)
+        f = w * 1.78
+        cx, cy = w * 0.50, h * 0.56
+
+        def proj(pt):
+            v = np.asarray(pt, dtype=float) - eye
+            z = float(np.dot(v, fwd))
+            if z < 0.12:
+                z = 0.12
+            return QPointF(cx + f * float(np.dot(v, right)) / z, cy - f * float(np.dot(v, up)) / z)
+
+        def poly(points, brush=None, pen=None):
+            qp = QPolygonF([proj(pt) for pt in points])
+            if brush is not None:
+                p.setBrush(brush if isinstance(brush, QBrush) else QBrush(brush))
+            else:
+                p.setBrush(Qt.NoBrush)
+            if pen is not None:
+                p.setPen(pen)
+            else:
+                p.setPen(Qt.NoPen)
+            p.drawPolygon(qp)
+
+        # ---------- 冰面与基座（3D 投影多边形） ----------
+        x0, x1, y0, y1 = -4.15, 4.15, -1.12, 1.12
+        top_far_l, top_far_r = proj((x0, y1, Z_ICE)), proj((x1, y1, Z_ICE))
+        top_near_l, top_near_r = proj((x0, y0, Z_ICE)), proj((x1, y0, Z_ICE))
+        ice_path = QPainterPath()
+        ice_path.moveTo(top_far_l); ice_path.lineTo(top_far_r); ice_path.lineTo(top_near_r); ice_path.lineTo(top_near_l); ice_path.closeSubpath()
+        ig = QLinearGradient(top_far_l, top_near_r)
+        ig.setColorAt(0.0, QColor(18, 62, 90, 232)); ig.setColorAt(0.45, QColor(34, 108, 146, 236)); ig.setColorAt(1.0, QColor(112, 190, 222, 242))
+        p.fillPath(ice_path, QBrush(ig))
+        p.setPen(QPen(QColor(200, 245, 255, 110), 1.2)); p.drawPath(ice_path)
+        # 冰面高光条
+        sheen = QPolygonF([proj((x0 * 0.55, -0.95, Z_ICE)), proj((x1 * 0.72, -0.82, Z_ICE)),
+                           proj((x1 * 0.55, -0.35, Z_ICE)), proj((x0 * 0.35, -0.50, Z_ICE))])
+        shg = QLinearGradient(proj((-2.5, -0.8, Z_ICE)), proj((2.5, -0.4, Z_ICE)))
+        shg.setColorAt(0.0, QColor(255, 255, 255, 0)); shg.setColorAt(0.5, QColor(255, 255, 255, 34)); shg.setColorAt(1.0, QColor(255, 255, 255, 0))
+        p.save(); p.setClipPath(ice_path); p.setPen(Qt.NoPen); p.setBrush(QBrush(shg)); p.drawPolygon(sheen); p.restore()
+        # 基座前缘与冰面前缘（体现厚度）
+        base_front = [(-4.75, y0, 0.08), (4.75, y0, 0.08), (4.75, y0, -0.14), (-4.75, y0, -0.14)]
+        poly(base_front, QColor(10, 22, 34, 240), QPen(QColor(255, 255, 255, 42), 1))
+        ice_front = [(x0, y0, Z_ICE), (x1, y0, Z_ICE), (x1, y0, 0.08), (x0, y0, 0.08)]
+        fl, fr = proj((x0, y0, Z_ICE)), proj((x1, y0, Z_ICE))
+        fg = QLinearGradient(fl, QPointF(fr.x(), fl.y() + 26))
+        fg.setColorAt(0.0, QColor(58, 140, 178, 245)); fg.setColorAt(1.0, QColor(14, 52, 78, 245))
+        poly(ice_front, fg, None)
+        p.setPen(QPen(QColor(210, 248, 255, 170), 1.4))
+        p.drawLine(proj((x0, y0, Z_ICE)), proj((x1, y0, Z_ICE)))
+
+        # 冰面标线：轨道线、刻度、起止线
+        p.setPen(QPen(QColor(125, 231, 250, 92), 1.1))
+        for yy in (-0.34, 0.34):
+            p.drawLine(proj((-3.3, yy, Z_ICE + 0.004)), proj((3.3, yy, Z_ICE + 0.004)))
+        p.setPen(QPen(QColor(125, 231, 250, 135), 1.1))
+        for i in range(13):
+            xx = -2.6 + 0.4333 * i
+            ln = 0.26 if i % 2 == 0 else 0.15
+            p.drawLine(proj((xx, -0.95, Z_ICE + 0.004)), proj((xx, -0.95 + ln, Z_ICE + 0.004)))
+        for xx in (-2.86, 2.86):
+            p.setPen(QPen(QColor(160, 240, 255, 190), 1.6))
+            p.drawLine(proj((xx, -0.62, Z_ICE + 0.004)), proj((xx, 0.62, Z_ICE + 0.004)))
+
+        # 运动轨迹（沿当前 CSV 的名义推进轨迹，按注意力着色；琥珀 = 稳态高权区）
+        n_all = len(self.progress)
+        idx_now = max(1, int(round(u * (n_all - 1))))
+        amax = float(np.nanmax(self.alpha)) if self.alpha is not None else 0.0
+        step = max(1, idx_now // 36)
+        trail_cyan: list = []
+        trail_amber: list = []
+        for j in range(0, idx_now + 1, step):
+            xj = -2.35 + 4.70 * float(self.progress[j])
+            yj = float(np.clip(self.lateral[j] * 1.8, -0.22, 0.22))
+            is_steady = (self.alpha is not None and amax > 0 and self.alpha[min(j, len(self.alpha) - 1)] >= 0.45 * amax)
+            # 简单中心对称阻力带：稳态段用琥珀色
+            (trail_amber if is_steady else trail_cyan).append(proj((xj, yj, Z_ICE + 0.010)))
+        def draw_trail(points, col):
+            if len(points) < 2:
+                return
+            path = QPainterPath(); path.moveTo(points[0])
+            for pt in points[1:]:
+                path.lineTo(pt)
+            for wd, al in ((7.0, 26), (3.6, 52), (1.8, 215)):
+                pen = QPen(QColor(col.red(), col.green(), col.blue(), al), wd)
+                pen.setCapStyle(Qt.RoundCap); pen.setJoinStyle(Qt.RoundJoin)
+                p.setPen(pen); p.setBrush(Qt.NoBrush); p.drawPath(path)
+        draw_trail(trail_cyan, QColor(125, 231, 250))
+        draw_trail(trail_amber, QColor(251, 191, 36))
+
+        # 接触阴影（径向渐变椭圆）
+        cshift = proj((bx, by, Z_ICE + 0.006))
+        edge = proj((bx + 0.44, by, Z_ICE + 0.006))
+        rx = max(14.0, abs(edge.x() - cshift.x()))
+        ry = rx * 0.42
+        sg = QRadialGradient(cshift, rx)
+        sg.setColorAt(0.0, QColor(2, 10, 18, 185)); sg.setColorAt(0.6, QColor(2, 10, 18, 110)); sg.setColorAt(1.0, QColor(2, 10, 18, 0))
+        p.setPen(Qt.NoPen); p.setBrush(QBrush(sg))
+        p.save(); p.translate(cshift); p.scale(1.0, ry / max(rx, 1e-6)); p.drawEllipse(QPointF(0, 0), rx, rx); p.restore()
+
+        # ---------- 金属滑块（旋转 3D 盒体 + 材质面 + 细节） ----------
+        yaw = math.radians(1.8 * vel)
+        pitch = math.radians(-1.4 * vel)
+        roll = math.radians(float(np.clip(lat, -0.05, 0.05)) * 90.0)
+        R = self._rot(yaw, pitch, roll)
+        hx, hy = 0.34, 0.23
+        zb, zt = 0.01, 0.30
+        local = np.array([[-hx, -hy, zb], [hx, -hy, zb], [hx, hy, zb], [-hx, hy, zb],
+                          [-hx, -hy, zt], [hx, -hy, zt], [hx, hy, zt], [-hx, hy, zt]])
+        origin = np.array([bx, by, bz])
+        world = (R @ local.T).T + origin
+        proj_pts = [proj(pt) for pt in world]
+        # 暖光区（靠近轨道末端时右侧更暖）
+        warm = float(np.clip((bx + 0.4) / 2.9, 0.0, 1.0))
+
+        faces = [
+            ([4, 5, 6, 7], "top", QColor(238, 247, 255), QColor(152, 181, 204)),
+            ([0, 1, 5, 4], "front", QColor(78, 98, 118), QColor(22, 36, 50)),
+            ([1, 2, 6, 5], "right", QColor(58, 80, 102), QColor(14, 24, 36)),
+            ([3, 0, 4, 7], "left", QColor(42, 58, 76), QColor(10, 18, 28)),
+            ([2, 3, 7, 6], "back", QColor(28, 40, 54), QColor(8, 14, 22)),
+        ]
+        # 按平均相机深度排序（远 → 近）
+        def depth(idx_list):
+            return float(np.mean([np.linalg.norm(world[i] - eye) for i in idx_list]))
+        faces.sort(key=lambda it: depth(it[0]), reverse=True)
+        for idxs, name, c_top, c_bot in faces:
+            pts = [proj_pts[i] for i in idxs]
+            qp = QPolygonF(pts)
+            a, b = pts[0], pts[2]
+            g = QLinearGradient(a, b)
+            g.setColorAt(0.0, c_top); g.setColorAt(1.0, c_bot)
+            p.setBrush(QBrush(g))
+            if name == "right" and warm > 0.02:
+                # 暖色轮廓光
+                p.setBrush(QBrush(g)); p.drawPolygon(qp)
+                glow = QLinearGradient(a, b)
+                glow.setColorAt(0.0, QColor(255, 170, 80, int(120 * warm))); glow.setColorAt(1.0, QColor(255, 150, 60, int(20 * warm)))
+                p.setBrush(QBrush(glow)); p.setPen(Qt.NoPen); p.drawPolygon(qp)
+            else:
+                p.drawPolygon(qp)
+            edge_col = QColor(232, 248, 255, 150 if name == "top" else 85)
+            p.setPen(QPen(edge_col, 1.15)); p.setBrush(Qt.NoBrush); p.drawPolygon(qp)
+
+        # 顶面细节：铜嵌条、传感器端口、指示灯槽
+        def top_pt(lx, ly, lz=0.304):
+            return proj((R @ np.array([lx, ly, lz])) + origin)
+        # 铜嵌条
+        p.setPen(QPen(QColor(20, 12, 6, 150), 4.2, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(top_pt(0.195, -0.14), top_pt(0.195, 0.14))
+        p.setPen(QPen(QColor(240, 160, 80, 245), 2.6, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(top_pt(0.195, -0.14), top_pt(0.195, 0.14))
+        # 传感器圆形端口
+        ring = QPolygonF([top_pt(0.03 + 0.085 * math.cos(a), 0.085 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 20, endpoint=False)])
+        p.setBrush(QColor(24, 34, 46, 240)); p.setPen(QPen(QColor(240, 170, 96, 220), 1.5)); p.drawPolygon(ring)
+        inner = QPolygonF([top_pt(0.03 + 0.052 * math.cos(a), 0.052 * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 16, endpoint=False)])
+        p.setBrush(QColor(46, 62, 80, 240)); p.setPen(QPen(QColor(255, 255, 255, 90), 1.0)); p.drawPolygon(inner)
+        core = top_pt(0.03, 0.0)
+        p.setPen(Qt.NoPen); p.setBrush(QColor(125, 231, 250, 235)); p.drawEllipse(core, 2.4, 2.4)
+        # 顶面 LED 槽
+        p.setPen(QPen(QColor(80, 220, 255, 70), 5.0, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(top_pt(-0.245, -0.12), top_pt(-0.245, 0.12))
+        p.setPen(QPen(QColor(220, 252, 255, 250), 2.0, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(top_pt(-0.245, -0.12), top_pt(-0.245, 0.12))
+        # 前面 LED 灯带
+        def local_pt(lx, ly, lz):
+            return proj((R @ np.array([lx, ly, lz])) + origin)
+        p.setPen(QPen(QColor(80, 220, 255, 70), 5.5, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(local_pt(-0.18, -hy - 0.004, 0.09), local_pt(0.18, -hy - 0.004, 0.09))
+        p.setPen(QPen(QColor(225, 252, 255, 245), 2.0, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(local_pt(-0.18, -hy - 0.004, 0.09), local_pt(0.18, -hy - 0.004, 0.09))
+        # 前面暗槽
+        p.setPen(QPen(QColor(8, 14, 20, 150), 2.4, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(local_pt(-0.24, -hy - 0.004, 0.185), local_pt(0.24, -hy - 0.004, 0.185))
+
+        # ---------- 瞬时牵引力箭头（长度随当前 CSV 的归一化推力变化） ----------
+        if frc > 0.015:
+            flen = 0.35 + 1.15 * float(frc / fmax)
+            a0 = np.array([bx + 0.40, by, bz + 0.42])
+            a1 = a0 + np.array([flen, 0.0, 0.0])
+            q0, q1 = proj(a0), proj(a1)
+            dx, dy = q1.x() - q0.x(), q1.y() - q0.y()
+            ln = math.hypot(dx, dy)
+            if ln > 4:
+                ux, uy = dx / ln, dy / ln
+                p.setPen(QPen(QColor(251, 191, 36, 70), 6.0, Qt.SolidLine, Qt.RoundCap))
+                p.drawLine(q0, q1)
+                p.setPen(QPen(QColor(255, 214, 120, 245), 2.4, Qt.SolidLine, Qt.RoundCap))
+                p.drawLine(q0, q1)
+                head = QPolygonF([q1, QPointF(q1.x() - 9 * ux - 4.6 * uy, q1.y() - 9 * uy + 4.6 * ux),
+                                  QPointF(q1.x() - 9 * ux + 4.6 * uy, q1.y() - 9 * uy - 4.6 * ux)])
+                p.setPen(Qt.NoPen); p.setBrush(QColor(255, 214, 120, 245)); p.drawPolygon(head)
+
+        # ---------- 悬浮冰尘（基于 u 的缓慢漂移） ----------
+        rng = np.random.default_rng(7)
+        for k in range(14):
+            px = rng.uniform(-3.8, 3.8); py = rng.uniform(-2.2, 1.6); pz = rng.uniform(0.8, 2.3)
+            px += 0.12 * math.sin(2 * math.pi * u + k)
+            pz += 0.10 * u
+            q = proj((px, py, pz))
+            rr = 1.2 + (k % 3) * 0.7
+            p.setPen(Qt.NoPen); p.setBrush(QColor(170, 230, 255, 46 + (k % 4) * 16))
+            p.drawEllipse(q, rr, rr)
+
+        # ---------- HUD 覆盖层 ----------
+        p.setFont(font(10.2, 600))
+        chip1 = QRectF(10, 10, 172, 24)
+        p.setPen(Qt.NoPen); p.setBrush(QColor(4, 18, 30, 140)); p.drawRoundedRect(chip1, 12, 12)
+        p.setBrush(QColor(110, 231, 183, 245)); p.drawEllipse(QPointF(22, 22), 3.2, 3.2)
+        p.setPen(QColor(255, 255, 255, 235)); p.drawText(QRectF(30, 10, 150, 24), Qt.AlignVCenter | Qt.AlignLeft, "LIVE · CSV 驱动 3D 重建")
+        txt2 = f"{self.sample_label} · t={cur_t:.1f}/{self.duration:.1f}s"
+        fm = p.fontMetrics(); cw2 = fm.horizontalAdvance(txt2) + 20
+        chip2 = QRectF(w - cw2 - 10, 10, cw2, 24)
+        p.setPen(Qt.NoPen); p.setBrush(QColor(4, 18, 30, 140)); p.drawRoundedRect(chip2, 12, 12)
+        p.setPen(QColor(255, 255, 255, 220)); p.drawText(chip2, Qt.AlignCenter, txt2)
+        p.setFont(font(9.8, 500))
+        txt3 = "名义位移重建 · 非真实位移计量"
+        cw3 = p.fontMetrics().horizontalAdvance(txt3) + 18
+        chip3 = QRectF(w - cw3 - 10, h - 30, cw3, 21)
+        p.setPen(Qt.NoPen); p.setBrush(QColor(4, 18, 30, 128)); p.drawRoundedRect(chip3, 10.5, 10.5)
+        p.setPen(QColor(255, 255, 255, 205)); p.drawText(chip3, Qt.AlignCenter, txt3)
+        # 左下角实时力读数
+        chip4 = QRectF(10, h - 30, 146, 21)
+        p.setPen(Qt.NoPen); p.setBrush(QColor(4, 18, 30, 128)); p.drawRoundedRect(chip4, 10.5, 10.5)
+        p.setPen(QColor(253, 215, 130, 235)); p.drawText(chip4, Qt.AlignCenter, f"归一化推力 f = {frc:.3f}")
+        # 暂停时的中心播放按钮
+        if not self.playing:
+            c = QPointF(w / 2, h / 2)
+            p.setPen(QPen(QColor(255, 255, 255, 120), 1.2)); p.setBrush(QColor(8, 26, 40, 150))
+            p.drawEllipse(c, 25, 25)
+            tri = QPainterPath(); tri.moveTo(c.x() - 6.5, c.y() - 10); tri.lineTo(c.x() + 11, c.y()); tri.lineTo(c.x() - 6.5, c.y() + 10); tri.closeSubpath()
+            p.setPen(Qt.NoPen); p.setBrush(QColor(255, 255, 255, 240)); p.drawPath(tri)
+        p.end()
