@@ -33,10 +33,11 @@ if str(SRC) not in sys.path:
 from core.paths import DATA, MODELS, OUT  # noqa: E402
 from data_build import process_one  # noqa: E402
 from io_utils import read_sensor_csv  # noqa: E402
+# 动态导入 pgap_net（含 torch）：避免 PyInstaller 在无 PyTorch 打包版中静态分析整条训练依赖链
+SteadySegNet = None
 if _HAS_TORCH:
-    from pgap_net import SteadySegNet  # noqa: E402
-else:
-    SteadySegNet = None
+    import importlib
+    SteadySegNet = importlib.import_module("pgap_net").SteadySegNet
 
 CH_NAMES = ["force", "ax", "ay", "az", "gx", "gy", "gz", "temp"]
 
