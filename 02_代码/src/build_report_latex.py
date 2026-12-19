@@ -290,7 +290,7 @@ def build_tables(team: dict):
             [code("src/motion3d.py"), "基于 CSV 的名义位移/微动重建（Plotly 三维场景与运动学摘要）"],
             [code("src/desktop_theme.py"), "桌面版液态玻璃视觉系统与自绘组件（玻璃卡片、波浪图、环形图、直方图、水平条）"],
             [code("src/desktop_app.py"), "FrictionLab AI 本地桌面工作台（PyQt5；智能读数/批量分析/数据总览/模型说明；QThread 后台加载与推理、快捷键）"],
-            [code("src/motion3d_pane.py"), "CSV 实时 3D 运动视口：Cycles 背景板/透明滑块/倒影 + 实时阴影、辉光、冰尘与视差"],
+            [code("src/motion3d_pane.py"), "CSV 实时 3D 运动视口：Cycles 背景板/透明滑块/倒影 + 固定机位直线稳定滑行、实时阴影、辉光与冰尘"],
             [code("src/blender_scene.py, prepare_blender_motion.py"), "Blender 5.3 场景脚本：视口素材（--mode viewport）与参考影片（Cycles OptiX，150 帧 720p）"],
             [code("src/make_viewport_assets.py, make_ppt_assets.py"), "视口素材后期（辉光/裁切/倒影/元数据）与 PPT 背景、截图、E1/E5/E6 定制图表"],
             [code("src/core/, tests/, packaging/"), "共享规则与路径（core）、13 项 pytest（tests）、PyInstaller 打包与版本信息（packaging）"],

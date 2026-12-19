@@ -37,4 +37,4 @@
 - Blender 5.3（GPL）— 3D 场景建模、动画与 Cycles 渲染
 - Matplotlib / Plotly / Streamlit — 报告图表与早期网页演示版
 
-> 说明：桌面 3D 视口按当前 CSV 的力与惯性信号实时重建（`src/motion3d_pane.py` 的 `Motion3DPane`，30 fps）：背景板、金属滑块与倒影为 Blender Cycles 预渲染素材，接触阴影、LED 辉光、冰尘粒子、流光扫掠与镜头视差在 Qt 中按当前 CSV 实时合成；Blender Cycles 参考影片为样例 020 的离线渲染。两者均为**名义位移可视化演示**，不能替代位移编码器或高速相机的真实运动计量。
+> 说明：桌面 3D 视口按当前 CSV 的力与惯性信号实时重建（`src/motion3d_pane.py` 的 `Motion3DPane`，30 fps）：背景板、金属滑块与倒影为 Blender Cycles 预渲染素材，固定机位下的接触阴影、LED 辉光、冰尘粒子与流光扫掠在 Qt 中按当前 CSV 实时合成；推进曲线平滑且强制单调，滑块贴冰面沿轨道直线稳定滑行（微动仅保留极小幅度的阴影/倒影呼吸）；Blender Cycles 参考影片为样例 020 的离线渲染。两者均为**名义位移可视化演示**，不能替代位移编码器或高速相机的真实运动计量。

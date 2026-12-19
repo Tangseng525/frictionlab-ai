@@ -65,7 +65,7 @@
     ├── core/                 共享核心：paths.py（源码/打包路径）+ rules.py（阈值/诊断/不确定性/OOD/运动摘要）
     ├── legacy/               归档的旧版 Streamlit 网页演示（诊断委托 core.rules）
     ├── motion3d.py           基于 CSV 的名义位移/微动重建（Plotly 场景 + 运动学摘要）
-    ├── motion3d_pane.py      CSV 实时 3D 运动视口：Cycles 背景板/透明滑块/倒影 + 实时阴影、LED 辉光、冰尘、流光与视差
+    ├── motion3d_pane.py      CSV 实时 3D 运动视口：Cycles 背景板/透明滑块/倒影 + 固定机位直线滑行、实时阴影、LED 辉光、冰尘与流光
     ├── desktop_theme.py      液态玻璃视觉系统与自绘组件：玻璃卡片、波纹图、环形图、直方图、水平条、标题栏控制
     ├── desktop_app.py        本地桌面工作台（PyQt5：智能读数 / 批量分析 / 数据总览 / 模型与说明；QThread 后台加载与推理、首次引导、快捷键）
     ├── export_pgap_onnx.py   导出 PGAP-Net 5 折 ONNX 与标准化统计量（无 PyTorch 兜底推理）

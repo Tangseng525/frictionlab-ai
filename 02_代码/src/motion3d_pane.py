@@ -5,7 +5,8 @@
 `motion3d.reconstruct_motion` 结果。视觉层使用 Blender Cycles 渲染的
 冰面背景板 + 透明滑块精灵 + 冰面倒影（素材来自 Poly Haven HDRI 与
 ambientCG Ice003 / Metal011 PBR 贴图），再叠加实时接触阴影、LED 辉光、
-冷/暖轮廓光、冰尘粒子、流光扫掠与镜头视差。
+冷/暖轮廓光、冰尘粒子与流光扫掠；推进曲线平滑且强制单调，固定机位下
+滑块贴冰面沿轨道直线稳定滑行（微动不驱动可见位移）。
 """
 from __future__ import annotations
 
@@ -174,15 +175,21 @@ class Motion3DPane(QWidget):
         pmin, pmax = float(np.nanmin(prog)), float(np.nanmax(prog))
         prog = np.clip((prog - pmin) / max(pmax - pmin, 1e-9), 0.0, 1.0)
         self.t = t
-        self.progress = self._smooth(prog, 5)
-        # 竖向微动与横向摆动做视觉放大（名义重建，非真实位移；数值范围见报告）
-        lift_raw = self._smooth(np.asarray(m["lift"], dtype=float), 5)
+        # 推进曲线稳定化：平滑 + 强制单调，避免力波动造成的回退与来回抖动（直线滑行）
+        prog = self._smooth(prog, 9)
+        prog = np.maximum.accumulate(prog)
+        span = float(prog[-1] - prog[0])
+        if span > 1e-9:
+            prog = (prog - prog[0]) / span
+        self.progress = np.clip(prog, 0.0, 1.0)
+        # 名义微动仅保留极小幅度用于阴影/倒影呼吸；视口中锁定沿轨道直线滑行
+        lift_raw = self._smooth(np.asarray(m["lift"], dtype=float), 7)
         self.lift = np.clip(lift_raw / 0.032, 0.0, 1.2)
         lat_raw = np.asarray(m["lateral"], dtype=float)
         lat_centered = lat_raw - float(np.nanmedian(lat_raw))
-        lat_s = self._smooth(lat_centered, 7)
-        self.latn = np.clip(lat_s / 0.018, -1.5, 1.5)
-        self.latw = np.clip(lat_s * 14.0, -0.30, 0.30)
+        lat_s = self._smooth(lat_centered, 9)
+        self.latn = np.clip(lat_s / 0.018, -1.0, 1.0)
+        self.latw = np.clip(lat_s * 0.6, -0.015, 0.015)
         self.force = self._smooth(np.asarray(m["force_norm01"], dtype=float), 5)
         vel = m.get("vel_norm")
         self.vel = np.asarray(vel, dtype=float) if vel is not None and len(vel) == len(t) else np.gradient(self.progress)
@@ -318,7 +325,6 @@ class Motion3DPane(QWidget):
         prog = self._at(self.progress, u)
         lift01 = self._at(self.lift, u)
         latw = self._at(self.latw, u)
-        latn = self._at(self.latn, u)
         vel = self._at(self.vel, u)
         frc = self._at(self.force, u)
         fmax = max(float(np.nanmax(self.force)), 1e-6)
@@ -327,14 +333,13 @@ class Motion3DPane(QWidget):
         tm = self._clock
         ws = max(0.72, h / 205.0)
 
-        # ---------- 相机映射（轻微视差 + 1.045 倍覆盖避免露边） ----------
+        # ---------- 相机映射（固定机位，避免背景漂移造成“漂浮”错觉） ----------
         zoom = 1.045
         sc = max(w * zoom / self._mW, h * zoom / self._mH)
         pw, ph = self._mW * sc, self._mH * sc
         self._ensure_plate(pw, ph)
         ox, oy = (w - pw) / 2.0, (h - ph) / 2.0
-        plate_x = ox - (prog - 0.5) * 0.026 * pw
-        plate_y = oy - latw * 0.020 * ph + math.sin(u * math.pi) * 0.004 * ph - math.sin(tm * 0.55) * 0.0025 * ph
+        plate_x, plate_y = ox, oy
         p.drawPixmap(QPointF(plate_x, plate_y), self._plate_cache)
 
         def cam(uu: float, vv: float) -> tuple[float, float]:
@@ -392,18 +397,16 @@ class Motion3DPane(QWidget):
             p.drawEllipse(QPointF(bx, by), rr * 1.7, rr * 1.7)
         p.restore()
 
-        # ---------- 当前位姿 ----------
+        # ---------- 当前位姿（贴冰面、沿轨道直线滑行，不做抬升与摆动） ----------
         tu, tv, tsc, tang = self._track(prog)
         bx0, by0 = cam(tu, tv)
         lk = latw / 0.10
         ice_x = bx0 + self._lat_vec[0] * lk * pw
         ice_y = by0 + self._lat_vec[1] * lk * ph
-        lift_w = min(lift01, 1.2) * 0.13
-        sl_x = ice_x + self._lift_vec[0] * (lift_w / 0.10) * pw
-        sl_y = ice_y + self._lift_vec[1] * (lift_w / 0.10) * ph
+        # 不把 lift 映射为可见抬升：滑块始终贴合冰面，仅让阴影/倒影做极轻微呼吸
+        sl_x, sl_y = ice_x, ice_y
         ang0 = float(self._tr_angle[len(self._tr_angle) // 2])
-        rot = (tang - ang0) - 1.5 * latn - 1.1 * (vel - 0.25) * math.sin(u * 2.0 * math.pi + 0.4)
-        rot += 0.35 * math.sin(tm * 1.3)
+        rot = float(np.clip(tang - ang0, -0.6, 0.6))
         k = sc * tsc
 
         # ---------- 稳态轨迹（按 CSV 注意力着色，限制在当前位置之前） ----------
@@ -474,8 +477,8 @@ class Motion3DPane(QWidget):
 
         # ---------- 冰面接触阴影 ----------
         spw_logical = self._sp_w * k
-        sh_r = 0.63 * spw_logical * (0.94 - 0.20 * min(lift01, 1.0))
-        sh_a = int(132 * (1.0 - 0.48 * min(lift01, 1.0)))
+        sh_r = 0.63 * spw_logical * (0.97 - 0.05 * min(lift01, 1.0))
+        sh_a = int(132 * (1.0 - 0.15 * min(lift01, 1.0)))
         p.save()
         p.translate(ice_x + 0.04 * sh_r, ice_y + 0.015 * sh_r)
         p.rotate(rot)
@@ -490,7 +493,7 @@ class Motion3DPane(QWidget):
         p.restore()
 
         # ---------- 冰面倒影（随抬起高度衰减） ----------
-        refl_op = 0.96 * (1.0 - 0.45 * min(lift01, 1.0))
+        refl_op = 0.92 * (1.0 - 0.12 * min(lift01, 1.0))
         if refl_op > 0.03:
             p.save()
             p.setOpacity(refl_op)

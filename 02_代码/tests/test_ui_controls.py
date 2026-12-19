@@ -72,6 +72,10 @@ def test_motion_pane_assets_and_data(qapp, engine):
     pane.set_data(raw, 3.2, 3.85, alpha=None, sample_label="000")
     assert pane.loaded
     assert pane.duration > 1.0
+    # 直线稳定滑行回归：推进单调不回退，横向偏移锁定在视觉直线范围内
+    assert np.all(np.diff(pane.progress) >= -1e-9)
+    assert float(pane.progress[0]) == 0.0 and abs(float(pane.progress[-1]) - 1.0) < 1e-6
+    assert float(np.abs(pane.latw).max()) < 0.02
     pane.seek(0.4)
     assert abs(pane.position_frac() - 0.4) < 1e-3
     pane.set_playing(False)
