@@ -10,6 +10,7 @@
 | `assets/pbr/ice/Ice003_*` | [ambientCG — Ice003](https://ambientcg.com/view?id=Ice003) | CC0 1.0 | 冰面 Color / Roughness / NormalGL / Displacement 贴图 |
 | `assets/pbr/metal/Metal011_*` | [ambientCG — Metal011](https://ambientcg.com/view?id=Metal011) | CC0 1.0 | 滑块与基座的拉丝金属贴图 |
 | `src/blender_scene.py` | 本项目自写（Blender 5.3 · Cycles OptiX GPU 渲染） | 项目开源许可 | 金属滑块与冰面场景、灯光、相机与 150 帧动画 |
+| `assets/blender/viewport_plate.jpg`、`viewport_slider.png`、`viewport_reflection.png`、`viewport_meta.json` | 本项目自写（`blender_scene.py --mode viewport` 渲染 + `make_viewport_assets.py` 后期） | 项目开源许可 | 桌面端 CSV 实时 3D 视口的冰面背景板、透明金属滑块、冰面倒影与相机投影元数据（辉光 / 暗角 / 阴影在 Qt 中实时合成） |
 | `src/blender_scene.py` 中的运动学 | 样例 020 的力 / 三轴加速度 / 三轴角速度名义位移重建 | 项目开源许可 | 滑块推进、竖向与横向微动（非真实位移计量） |
 
 ## 界面字体
@@ -36,4 +37,4 @@
 - Blender 5.3（GPL）— 3D 场景建模、动画与 Cycles 渲染
 - Matplotlib / Plotly / Streamlit — 报告图表与早期网页演示版
 
-> 说明：桌面 3D 视口按当前 CSV 的力与惯性信号实时重建（`Motion3DPane`，30 fps 软件投影），Blender Cycles 参考影片为样例 020 的离线渲染；两者均为**名义位移可视化演示**，不能替代位移编码器或高速相机的真实运动计量。
+> 说明：桌面 3D 视口按当前 CSV 的力与惯性信号实时重建（`src/motion3d_pane.py` 的 `Motion3DPane`，30 fps）：背景板、金属滑块与倒影为 Blender Cycles 预渲染素材，接触阴影、LED 辉光、冰尘粒子、流光扫掠与镜头视差在 Qt 中按当前 CSV 实时合成；Blender Cycles 参考影片为样例 020 的离线渲染。两者均为**名义位移可视化演示**，不能替代位移编码器或高速相机的真实运动计量。

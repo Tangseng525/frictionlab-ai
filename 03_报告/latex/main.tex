@@ -813,11 +813,11 @@ QualityCNN（深度） & 0.624 & 0.476 & 0.592 & 0.646 & 0.375 \\
 
 智能读数页面支持选择仓库样例或导入新的 CSV，并提供正压力 $N$ 输入（默认 3.85 N，可随配重调整）。系统自动完成 GBK/UTF-8 解码、列名识别、基线估计、特征提取与模型推理，返回集成 $\mu$、4 个分量模型结果、质量风险概率与判定、PGAP-Net 稳态注意力区间（琥珀色高权带）、物理指标与自动诊断建议。以样例 000（03.csv）为例，集成模型预测 $\mu=0.0647$，与 v5 标签 0.0648 误差仅 $-0.0001$，质量风险概率 25.4\%（判为可用），自动诊断为“未发现明显质量风险”。
 
-\textbf{CSV 驱动的实时 3D 运动重建与 Blender 参考影片。}装置没有位移编码器，因此本文将 3D 模块明确标注为“名义位移重建”的演示而非真实位移计量。桌面端 3D 视口（\texttt{Motion3DPane}，30 fps 软件透视投影）读取\textbf{当前样例或上传 CSV} 经 \texttt{reconstruct\_motion} 得到的名义推进（0→1）、竖向微动、横向摆动与归一化推力序列，实时绘制冰面轨道、金属滑块位姿（含偏航/俯仰/横滚）、稳态高权轨迹（琥珀色）与推力箭头；切换文件即完整重建，支持播放/暂停、进度拖动与时间轴同步。为提升观感，另用 Blender 5.3\cite{blender}脚本化建模并以 Cycles（OptiX GPU）渲染 150 帧、1280$\times$720、30 fps 的参考影片：包含磨砂冰面、拉丝金属滑块（倒角、六角螺栓、铜质传感环与发光指示条）、虚化光斑与景深；环境光采用 Poly Haven CC0 HDRI（\texttt{studio\_kontrast\_04}）\cite{polyhaven}，冰面与金属材质采用 ambientCG CC0 PBR 贴图（\texttt{Ice003}、\texttt{Metal011}）\cite{ambientcg}。滑块推进由样例 020 的物理归一化力累积得到，随推进由冷光区滑入暖光区；该参考影片及其虚化帧用于视口背景与概念展示（图~\ref{fig:app3d}）。
+\textbf{CSV 驱动的实时 3D 运动重建与 Blender 参考影片。}装置没有位移编码器，因此本文将 3D 模块明确标注为“名义位移重建”的演示而非真实位移计量。桌面端 3D 视口（\texttt{Motion3DPane}，30 fps）以 Blender Cycles 离线渲染的冰面背景板、透明金属滑块与冰面倒影为素材（同一机位、中心投影与光点位置写入 \texttt{viewport\_meta.json}），按\textbf{当前样例或上传 CSV} 经 \texttt{reconstruct\_motion} 得到的名义推进（0→1）、竖向微动、横向摆动与归一化推力序列，实时计算滑块沿轨道的透视位置、缩放与切向角，并叠加接触阴影、冰面倒影、LED 脉动辉光、冰尘粒子、流光扫掠、镜头视差与底部进度条；稳态段轨迹染为琥珀色，切换文件即完整重建，支持点击播放/暂停与拖动回看。为提升观感，另用 Blender 5.3\cite{blender}脚本化建模并以 Cycles（OptiX GPU）渲染 150 帧、1280$\times$720、30 fps 的参考影片：包含磨砂冰面、拉丝金属滑块（倒角、六角螺栓、铜质传感环与发光指示条）、虚化光斑与景深；环境光采用 Poly Haven CC0 HDRI（\texttt{studio\_kontrast\_04}）\cite{polyhaven}，冰面与金属材质采用 ambientCG CC0 PBR 贴图（\texttt{Ice003}、\texttt{Metal011}）\cite{ambientcg}。滑块推进由样例 020 的物理归一化力累积得到，随推进由冷光区滑入暖光区；该参考影片及其虚化帧用于视口背景与概念展示（图~\ref{fig:app3d}）。
 
 \textbf{物理指标、自动诊断与结果导出。}系统从特征中提取峰值牵引尺度 $\mu_{\text{peak}}$、自适应平台估计、平台变异系数、Hampel 尖峰比例与温度漂移，并结合采样间隔、活跃段占比、温度通道完整性、分量模型分歧与多段牵引事件生成分级诊断建议（正常 / 提示 / 高风险）。单次分析支持导出 JSON 报告（读数、质量风险、指标与诊断）与运动学 CSV，便于归档与二次分析。
 
-\textbf{工程实现、不确定性表达与验证。}桌面端采用 PyQt5 无边框窗口与自绘液态玻璃组件，模型由后台线程 \texttt{EngineLoader} 分步加载并更新启动进度；单样本读数与批量分析分别在独立工作线程（\texttt{PredictWorker} / \texttt{BatchWorker}）中执行并对推理引擎加锁，计算期间禁用相关控件并显示状态，避免界面卡顿与“点击无响应”。质量阈值（35\%/65\%）、自动诊断、近似 90\% 波动区间（由分组 OOF 残差 RMSE 0.0394/0.0501 与分量模型分歧启发式合成，界面注明非严格共形预测）与 OOD 提示集中于 \texttt{src/core/rules.py} 的单一实现，并在界面与 JSON 导出中给出。推理支持 PyTorch 与 ONNX Runtime 双后端（5 折 PGAP-Net 已导出 ONNX，最大绝对误差 $<10^{-6}$，无 PyTorch 的打包版与源码版结果一致）；仓库提供 11 项 pytest（规则单测、固定输入→固定输出回归、双后端一致性与 offscreen UI 冒烟）、\texttt{ruff} 静态检查与 GitHub Actions CI，并可由 PyInstaller 打包为含版本信息（2.1.0.0）、图标与首次运行引导的独立桌面应用。
+\textbf{工程实现、不确定性表达与验证。}桌面端采用 PyQt5 无边框窗口与自绘液态玻璃组件，模型由后台线程 \texttt{EngineLoader} 分步加载并更新启动进度；单样本读数与批量分析分别在独立工作线程（\texttt{PredictWorker} / \texttt{BatchWorker}）中执行并对推理引擎加锁，计算期间禁用相关控件并显示状态，避免界面卡顿与“点击无响应”。质量阈值（35\%/65\%）、自动诊断、近似 90\% 波动区间（由分组 OOF 残差 RMSE 0.0394/0.0501 与分量模型分歧启发式合成，界面注明非严格共形预测）与 OOD 提示集中于 \texttt{src/core/rules.py} 的单一实现，并在界面与 JSON 导出中给出。推理支持 PyTorch 与 ONNX Runtime 双后端（5 折 PGAP-Net 已导出 ONNX，最大绝对误差 $<10^{-6}$，无 PyTorch 的打包版与源码版结果一致）；仓库提供 13 项 pytest（规则单测、固定输入→固定输出回归、双后端一致性、标题栏与工具按钮点击、3D 视口素材与数据更新，以及 offscreen UI 冒烟）、\texttt{ruff} 静态检查与 GitHub Actions CI，并可由 PyInstaller 打包为含版本信息（2.1.0.0）、图标与首次运行引导的独立桌面应用；标题栏按钮通过接受按下事件避免被拖动区域吞掉点击，同时支持 Ctrl+O 导入、Ctrl+E 导出与 Ctrl+1..4 切换页面。
 
 \begin{figure}[htbp]
   \centering
@@ -961,14 +961,16 @@ python src/build_report_latex.py    # 生成并编译本报告（默认匿名公
 \texttt{src/make\_figures.py} & 出版级报告/PPT 图表重绘脚本 \\
 \texttt{src/inference.py} & 模型集成与 PGAP-Net 5 折推理封装 \\
 \texttt{src/motion3d.py} & 基于 CSV 的名义位移/微动重建（Plotly 三维场景与运动学摘要） \\
-\texttt{src/desktop\_theme.py} & 桌面版液态玻璃视觉系统：自绘玻璃卡片、波浪图、环形图、直方图与视频面板 \\
-\texttt{src/desktop\_app.py} & FrictionLab AI 本地桌面工作台（PyQt5；智能读数/批量分析/数据总览/模型说明） \\
-\texttt{src/blender\_scene.py, prepare\_blender\_motion.py} & Blender 5.3 参考影片场景脚本与运动参数（Cycles OptiX，150 帧 720p） \\
-\texttt{src/core/, tests/, packaging/} & 共享规则与路径（core）、11 项 pytest（tests）、PyInstaller 打包与版本信息（packaging） \\
+\texttt{src/desktop\_theme.py} & 桌面版液态玻璃视觉系统与自绘组件（玻璃卡片、波浪图、环形图、直方图、水平条） \\
+\texttt{src/desktop\_app.py} & FrictionLab AI 本地桌面工作台（PyQt5；智能读数/批量分析/数据总览/模型说明；QThread 后台加载与推理、快捷键） \\
+\texttt{src/motion3d\_pane.py} & CSV 实时 3D 运动视口：Cycles 背景板/透明滑块/倒影 + 实时阴影、辉光、冰尘与视差 \\
+\texttt{src/blender\_scene.py, prepare\_blender\_motion.py} & Blender 5.3 场景脚本：视口素材（--mode viewport）与参考影片（Cycles OptiX，150 帧 720p） \\
+\texttt{src/make\_viewport\_assets.py, make\_ppt\_assets.py} & 视口素材后期（辉光/裁切/倒影/元数据）与 PPT 背景、截图、E1/E5/E6 定制图表 \\
+\texttt{src/core/, tests/, packaging/} & 共享规则与路径（core）、13 项 pytest（tests）、PyInstaller 打包与版本信息（packaging） \\
 \texttt{src/legacy/streamlit\_app.py} & 归档的旧版 Streamlit 网页演示（诊断规则委托 core.rules） \\
 \texttt{src/build\_report\_latex.py} & LaTeX 报告生成与编译脚本（默认匿名公开版；--personal 生成署名提交版） \\
 \texttt{src/build\_ppt.py} & 汇报 PPT 生成脚本（默认匿名公开版；--personal 生成署名提交版） \\
-\texttt{assets/} & Blender 影片与海报、CC0 HDRI/PBR 贴图、Inter 字体、3D 玻璃图标与虚化背景 \\
+\texttt{assets/} & Blender 参考影片/海报/视口素材、CC0 HDRI/PBR 贴图、Inter 字体、3D 玻璃图标与虚化背景 \\
 \texttt{data/raw/} & 229 个去重后的原始波形（000.csv--228.csv）及 raw\_manifest.csv \\
 \texttt{data/dataset.csv, features.csv, windows.npz} & 处理后的标签/元数据、特征矩阵与重采样张量 \\
 \texttt{outputs/models/, metrics/, predictions/, figures/, audit/} & 模型权重、指标、OOF 预测、图表与审计产物 \\

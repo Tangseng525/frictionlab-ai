@@ -37,10 +37,10 @@ def parse_args():
     argv = sys.argv
     argv = argv[argv.index("--") + 1:] if "--" in argv else []
     opt = {"mode": "preview", "frame": 70, "out": "", "frames_dir": "", "samples": 64,
-           "res": "1280x720", "blend": "", "motion": str(DEFAULT_MOTION)}
+           "res": "1280x720", "blend": "", "motion": str(DEFAULT_MOTION), "out_dir": ""}
     i = 0
     while i < len(argv):
-        k = argv[i].lstrip("-")
+        k = argv[i].lstrip("-").replace("-", "_")
         if k in opt and i + 1 < len(argv):
             opt[k] = argv[i + 1]
             i += 2
@@ -694,6 +694,151 @@ def build_scene():
     return scene, rig, cam
 
 
+def render_viewport_assets(scene, rig, cam):
+    """渲染桌面 3D 视口用的静态背景板、透明滑块精灵与相机投影元数据。
+
+    输出（默认 assets/blender/）：
+      viewport_plate.jpg        固定机位的冰面轨道背景板（无滑块，供 Qt 视口作为底图）
+      viewport_slider_raw.png   与背景板同机位的透明背景金属滑块（由 make_viewport_assets.py 裁切/生成倒影）
+      viewport_meta_raw.json    轨道采样点的归一化屏幕坐标、缩放、切向角、光点位置
+    这样 3D 视口可完全沿用当前 CSV 的运动学，同时具备 Cycles 光线追踪的金属/冰面光影。
+    """
+    from bpy_extras.object_utils import world_to_camera_view
+
+    W, H = RES_X, RES_Y
+    out_dir = Path(OPT["out_dir"]) if OPT["out_dir"] else ASSETS
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    # 清除动画（滑块 / 相机 / 冰尘），改为固定机位
+    for ob in bpy.data.objects:
+        if ob.animation_data:
+            ob.animation_data_clear()
+    scene.frame_set(1)
+    rig.location = (0.0, 0.0, 0.46)
+    rig.rotation_euler = (0.0, 0.0, 0.0)
+
+    # 固定电影机位：近景 3/4 视角俯看冰面轨道，滑块约占画面宽度 20%
+    cam_data = cam.data
+    cam_data.lens = 52.0
+    cam_data.sensor_width = 36.0
+    cam_data.dof.use_dof = True
+    cam_data.dof.focus_object = rig
+    cam_data.dof.aperture_fstop = 2.8
+    cam.location = Vector((0.05, -4.90, 1.46))
+    look_at(cam, (0.02, 0.06, 0.49))
+    bpy.context.view_layer.update()
+
+    # 追加一层背景虚化光斑（远近、大小、冷暖错落），增强景深与空间氛围
+    rng = random.Random(2026)
+    bokeh_mats = [m for m in bpy.data.materials if m.name.startswith("Bokeh")]
+    if bokeh_mats:
+        for i in range(22):
+            r = rng.uniform(0.022, 0.070)
+            loc = (rng.uniform(-3.4, 3.4), rng.uniform(2.8, 6.6), rng.uniform(0.30, 1.55))
+            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=r, location=loc)
+            ob = bpy.context.object
+            ob.name = f"ViewportBokeh{i}"
+            for p_ in ob.data.polygons:
+                p_.use_smooth = True
+            ob.data.materials.append(rng.choice(bokeh_mats))
+
+    scene.render.resolution_x = W
+    scene.render.resolution_y = H
+    scene.render.resolution_percentage = 100
+    scene.render.use_motion_blur = False
+    scene.cycles.samples = int(OPT["samples"])
+    scene.cycles.use_denoising = True
+    scene.use_nodes = False  # 辉光由 make_viewport_assets.py 后期叠加，避免依赖 Blender 6 变更的合成器 API
+
+    # ---------- 1) 背景板：隐藏滑块，仅保留冰面、轨道、光斑与景深 ----------
+    slider_objs = [ob for ob in rig.children_recursive]
+    for ob in slider_objs:
+        ob.hide_render = True
+    scene.render.film_transparent = False
+    scene.render.image_settings.file_format = "JPEG"
+    scene.render.image_settings.color_mode = "RGB"
+    scene.render.image_settings.quality = 93
+    plate_path = out_dir / "viewport_plate_raw.jpg"
+    scene.render.filepath = str(plate_path.resolve())
+    t0 = time.time()
+    bpy.ops.render.render(write_still=True)
+    print("[viewport] plate", plate_path, "in", round(time.time() - t0, 2), "s")
+
+    # ---------- 2) 投影元数据（与 CSV 运动学对接） ----------
+    def px(pt):
+        co = world_to_camera_view(scene, cam, Vector(pt))
+        return (float(co.x) * W, (1.0 - float(co.y)) * H)
+
+    def norm(pt):
+        x, y = px(pt)
+        return [x / W, y / H]
+
+    Z = 0.46
+    X_SPAN = 1.00  # 视口内滑块行程（世界坐标 ±1.00），适配约 1.6–2.2 的卡片宽高比
+    track = []
+    for i in range(49):
+        t = i / 48.0
+        xw = -X_SPAN + 2.0 * X_SPAN * t
+        u, v = norm((xw, 0.0, Z))
+        xl, _ = px((xw - 0.34, 0.0, Z))
+        xr, _ = px((xw + 0.34, 0.0, Z))
+        ax, ay = px((xw - 0.25, 0.0, Z))
+        bx2, by2 = px((xw + 0.25, 0.0, Z))
+        ang = math.degrees(math.atan2(by2 - ay, bx2 - ax))
+        track.append({"t": round(t, 4), "u": round(u, 6), "v": round(v, 6),
+                      "width_px": round(abs(xr - xl), 3), "angle_deg": round(ang, 4)})
+    mid = len(track) // 2
+    ref_w = track[mid]["width_px"]
+    for s in track:
+        s["scale"] = round(s["width_px"] / ref_w, 5)
+    cam_pos = cam.matrix_world.translation.copy()
+    meta = {
+        "width": W, "height": H,
+        "camera": {"loc": [round(v, 4) for v in cam_pos], "lens": cam_data.lens,
+                   "fstop": cam_data.dof.aperture_fstop},
+        "track": track,
+        "ref_anchor": [track[mid]["u"], track[mid]["v"]],
+        "lift_vec": [norm((0.0, 0.0, Z + 0.10))[0] - norm((0.0, 0.0, Z))[0],
+                     norm((0.0, 0.0, Z + 0.10))[1] - norm((0.0, 0.0, Z))[1]],
+        "lateral_vec": [norm((0.0, 0.10, Z))[0] - norm((0.0, 0.0, Z))[0],
+                        norm((0.0, 0.10, Z))[1] - norm((0.0, 0.0, Z))[1]],
+        "glow_points": {
+            "front_led": norm((0.0, -0.233, Z + 0.085)),
+            "top_slot": norm((-0.245, 0.0, Z + 0.332)),
+            "port_core": norm((0.03, 0.0, Z + 0.381)),
+        },
+    }
+
+    # ---------- 3) 透明滑块精灵：只保留滑块部件（世界与灯光继续参与反射） ----------
+    def under_rig(ob):
+        cur = ob
+        while cur is not None:
+            if cur is rig:
+                return True
+            cur = cur.parent
+        return False
+
+    for ob in scene.objects:
+        if ob.type in {"LIGHT", "CAMERA"}:
+            continue
+        ob.hide_render = not under_rig(ob)
+    scene.use_nodes = False  # 精灵不叠辉光，辉光由 Qt 实时叠加
+    scene.render.film_transparent = True
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.render.image_settings.color_depth = "8"
+    scene.render.image_settings.compression = 70
+    sprite_path = out_dir / "viewport_slider_raw.png"
+    scene.render.filepath = str(sprite_path.resolve())
+    t0 = time.time()
+    bpy.ops.render.render(write_still=True)
+    print("[viewport] sprite", sprite_path, "in", round(time.time() - t0, 2), "s")
+
+    meta_path = out_dir / "viewport_meta_raw.json"
+    meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    print("[viewport] meta", meta_path)
+
+
 def main():
     scene, rig, cam = build_scene()
     mode = OPT["mode"]
@@ -717,6 +862,8 @@ def main():
         t = time.time()
         bpy.ops.render.render(animation=True)
         print("[anim] rendered", N_FRAMES, "frames in", round(time.time() - t, 1), "s ->", fdir)
+    elif mode == "viewport":
+        render_viewport_assets(scene, rig, cam)
 
 
 if __name__ == "__main__":

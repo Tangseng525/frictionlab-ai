@@ -5,7 +5,7 @@
     python src/desktop_app.py          # 或双击 02_代码/启动工作台.bat
     python src/desktop_app.py --shots <dir>   # 自动逐页截图用于报告/PPT
 
-功能：智能读数（集成 μ、质量门、3D Blender 影片、稳态注意力、自动诊断、导出）、
+功能：智能读数（集成 μ、质量门、CSV 实时 3D 运动视口、稳态注意力、自动诊断、导出）、
 批量分析、数据总览、模型与说明。全部在本地运行，数据不出本机。
 """
 from __future__ import annotations
@@ -21,10 +21,10 @@ import numpy as np
 import pandas as pd
 from PyQt5.QtCore import (QEvent, QObject, QPointF, QRect, QRectF, QSize, QThread, QTimer, Qt, QUrl,
                           pyqtSignal)
-from PyQt5.QtGui import (QBrush, QColor, QCursor, QDesktopServices, QFont, QIcon, QImage, QLinearGradient,
-                         QPainter, QPainterPath, QPalette, QPen, QPixmap, QRadialGradient)
+from PyQt5.QtGui import (QBrush, QColor, QCursor, QDesktopServices, QFont, QIcon, QImage, QKeySequence,
+                         QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPixmap, QRadialGradient)
 from PyQt5.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialog, QFileDialog, QFrame,
-                             QHBoxLayout, QHeaderView, QLabel, QMainWindow, QSizePolicy, QStackedWidget,
+                             QHBoxLayout, QHeaderView, QLabel, QMainWindow, QShortcut, QSizePolicy, QStackedWidget,
                              QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 SRC = Path(__file__).resolve().parent
@@ -95,9 +95,19 @@ class RailItem(QWidget):
         self._hover = False
         self.update()
 
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._pressed = True
+            e.accept()
+        else:
+            super().mousePressEvent(e)
+
     def mouseReleaseEvent(self, e):
-        if e.button() == Qt.LeftButton and self.rect().contains(e.pos()):
-            self.clicked.emit(self.index)
+        if e.button() == Qt.LeftButton:
+            if getattr(self, "_pressed", False) and self.rect().contains(e.pos()):
+                self.clicked.emit(self.index)
+            self._pressed = False
+            e.accept()
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -145,10 +155,10 @@ class IconRail(QWidget):
         lay.addWidget(logo, 0, Qt.AlignHCenter)
         lay.addSpacing(12)
         self.items = []
-        specs = [(0, "read", "读数", "智能读数：预测 μ、质量门、3D 运动重建与自动诊断"),
-                 (1, "batch", "批量", "批量分析：多文件汇总表与 CSV 导出"),
-                 (2, "overview", "总览", "数据总览：数据集规模、分布与标签审计"),
-                 (3, "model", "说明", "模型与说明：输出映射、评测协议与素材来源")]
+        specs = [(0, "read", "读数", "智能读数：预测 μ、质量门、3D 运动重建与自动诊断（Ctrl+1）"),
+                 (1, "batch", "批量", "批量分析：多文件汇总表与 CSV 导出（Ctrl+2）"),
+                 (2, "overview", "总览", "数据总览：数据集规模、分布与标签审计（Ctrl+3）"),
+                 (3, "model", "说明", "模型与说明：输出映射、评测协议与素材来源（Ctrl+4）")]
         for idx, icon, short, tip in specs:
             it = RailItem(idx, icon, short, tip)
             it.clicked.connect(self._on_item)
@@ -1253,6 +1263,14 @@ class MainWindow(QWidget):
         self.win_ctrl.close.connect(self.close)
         hl.addWidget(self.win_ctrl)
         outer.addWidget(header)
+
+        # 全局快捷键：与工具提示保持一致（Ctrl+O 导入 / Ctrl+E 导出 / Ctrl+1..4 切换页面）
+        for seq, fn in (("Ctrl+O", self.import_csv), ("Ctrl+E", self.export_json)):
+            sc = QShortcut(QKeySequence(seq), self)
+            sc.activated.connect(fn)
+        for idx in range(4):
+            sc = QShortcut(QKeySequence(f"Ctrl+{idx + 1}"), self)
+            sc.activated.connect(lambda i=idx: self.show_page(i))
 
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)

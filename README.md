@@ -1,135 +1,296 @@
 # FrictionLab AI
 
-> **基于多通道力传感时序的冰-金属摩擦系数智能预测与质量评估**  
-> 人工智能导论（理工）课程大作业  
-> 项目团队：FrictionLab AI 项目组
+**基于多通道力传感时序的冰-金属摩擦系数智能预测与质量评估**
 
-FrictionLab AI 面向全国大学生物理实验竞赛"金属与冰的摩擦系数测量"自研装置导出的多通道力传感器数据，构建了一套**从原始时序读数、判断测量是否可信、解释模型依据**的完整多任务学习系统，并配套交互工作台、报告与汇报材料。
+<p>
+  <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12">
+  <img src="https://img.shields.io/badge/GUI-PyQt5%205.15-41CD52?logo=qt&logoColor=white" alt="PyQt5">
+  <img src="https://img.shields.io/badge/Inference-ONNX%20Runtime-005CED" alt="ONNX Runtime">
+  <img src="https://img.shields.io/badge/Training-PyTorch%202.14-EE4C2C?logo=pytorch&logoColor=white" alt="PyTorch">
+  <img src="https://img.shields.io/badge/3D-Blender%205.3%20Cycles-F5792A?logo=blender&logoColor=white" alt="Blender">
+  <img src="https://img.shields.io/badge/pytest-13%20passed-brightgreen" alt="Tests">
+  <a href="https://github.com/Tangseng525/frictionlab-ai/actions/workflows/ci.yml"><img src="https://github.com/Tangseng525/frictionlab-ai/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+</p>
 
-![智能读数桌面工作台](06_截图/01_智能读数.png)
+![FrictionLab AI 封面](docs/assets/cover.jpg)
 
-## 核心结果
+> 面向全国大学生物理实验竞赛「金属与冰的摩擦系数测量」自研装置导出的多通道力传感器 CSV：  
+> 把一条原始时序读数，转化为 **可信的 μ 读数 + 质量结论 + 过程解释 + 可批量归档的研究结果**。  
+> 项目团队：FrictionLab AI 项目组 ｜ 人工智能导论（理工）课程大作业 ｜ 2026 年 12 月
 
-| 任务 | 最优模型 | 指标（5 折分组交叉验证） |
+---
+
+## 目录
+
+- [为什么做这个项目](#为什么做这个项目)
+- [核心能力](#核心能力)
+- [关键结果](#关键结果)
+- [界面预览](#界面预览)
+- [系统架构](#系统架构)
+- [快速开始](#快速开始)
+- [复现全流程](#复现全流程)
+- [项目结构](#项目结构)
+- [实验矩阵 E1–E6](#实验矩阵-e1e6)
+- [工程化与质量保障](#工程化与质量保障)
+- [局限与边界声明](#局限与边界声明)
+- [素材、许可与致谢](#素材许可与致谢)
+- [隐私与仓库历史](#隐私与仓库历史)
+- [团队分工（角色）](#团队分工角色)
+
+---
+
+## 为什么做这个项目
+
+物理实验竞赛装置每次牵引会产生一条多通道 CSV（力、三轴加速度、三轴角速度、温度、时间）。要得到可用的 μ，研究者需要依次判断静息基线、去除启停瞬间与尖峰、找到真正的稳态平台、判断测量是否平稳或存在多次牵引，最后逐条核对抄录。现有规则管线 v5 虽能自动读数，但换工况需要重调参数、只输出数值而不说明可信度，且 v2 / APP / v5 三版标签口径并不一致。
+
+来自本项目数据的直接证据：
+
+| 实际现象 | 数据 | 对研究的影响 |
 |---|---|---|
-| T1 摩擦系数 μ 回归 | 集成模型（0.6×Physics-Huber + 0.4×GBR-Huber） | **MAE = 0.0291 ± 0.0007**，**R² = 0.627 ± 0.019**，MAPE = 32.4%，Spearman = 0.765 |
-| T1（质量可用子集） | 同上 | 162 条可用样本：MAE = 0.0277，**R² = 0.718**；65 条需复核样本 R² = −0.030 |
-| T2 信号质量判别 | 逻辑回归 / ExtraTrees | 正类 F1 = 0.545；ROC-AUC = 0.745（ExtraTrees）；无监督 IsolationForest AUC 仅 0.571 |
-| T3 可解释性 | PGAP-Net 注意力 | 均匀注意力 / 学习注意力 / Oracle 稳态窗：R² = 0.020 / 0.307 / 0.686，注意力 IoU = 0.264 |
-| 对比基线 | 物理基线 B0-simple（全段均值） | MAE = 0.0512，R² = 0.015 |
-| 深度模型 | 最优 CNN-BiGRU | MAE = 0.0371，R² = 0.341（小样本下弱于物理特征模型） |
+| 重复记录多 | 408 个原始 CSV → 229 条独立波形（含 164 条完全重复副本） | 不按内容去重会高估精度 |
+| 标签口径不一致 | v2 与 APP 在 166 条重合样本上 r = 0.661，MAE = 0.042，中位差 0.019 | 同一记录 μ 可能不同 |
+| 低质量占比高 | 67 / 229 条需复核（29.3%） | 近三成数据需人工排查 |
+| 单文件不直观 | 只有数值与原始曲线 | 难以确认启停与牵引次数 |
 
-**一句话结论**：在 229 条独立波形、标签由规则管线生成的条件下，物理先验特征 + 稳健集成模型显著优于端到端深度模型；"选对稳态平台"是 μ 读数精度的核心瓶颈（Oracle 上界 R²=0.686），质量门可把可信子集上的 R² 提升到 0.718。
+**核心问题**：如何把一条 CSV 直接转化为「可信读数 + 质量结论 + 过程解释 + 可汇总结果」，减少人工复核与整理成本？
 
-## 项目亮点
+---
 
-- **严谨的数据工程**：408 个原始 CSV → SHA256 内容去重 229 条独立波形；发现并量化 v2 / APP / v5 三版标签差异（v2 与 APP 的 μ 相关系数仅 0.661），统一采用最新 v5 标签，并把标签版本差异写成"标签鲁棒性"分析。
-- **物理引导的模型设计**：`Physics-Huber` 仅使用 3 个活跃段分位特征（4 个参数）即达 MAE 0.0305；`PGAP-Net` 用弱监督稳态注意力 + 无自由参数的物理读数层 `μ = Σ α_t·((F_t − b)/N)` + 质量多任务头，注意力热图直接解释"模型看的是哪一段平台"。
-- **完整的实验矩阵 E1–E6**：主模型对比、输入消融、注意力消融（均匀/学习/Oracle）、评估协议与标签鲁棒性（随机 KFold / 分组 KFold / 留一族外推）、质量判别（含无监督对照）、可解释性与误差分析。
-- **本地桌面工作台（PyQt5 · 液态玻璃 · 独立打包）**：智能读数（导入 CSV → 集成 μ + 近似 90% 区间 + 分布外提示 → 质量门 → **按当前 CSV 实时重建的 3D 视口** → 稳态注意力曲线 → 自动诊断 → JSON/CSV 导出）/ 批量分析（最多 30 个 CSV 或一键 6 条内置样例，后台线程执行）/ 数据总览 / 模型与说明。深色冷调氛围背景 + 半透明玻璃卡片 + Inter / Inter Tight 字体 + 自绘图表，使用 4 枚 3D 玻璃图标；完全本地运行，数据不出本机，入口 `02_代码/启动工作台.bat`。
-- **CSV 驱动的实时 3D 运动重建**：桌面 3D 视口（30 fps 软件透视投影）读取**当前样例或上传 CSV** 经 `reconstruct_motion` 得到的推进/竖向微动/横向摆动/归一化推力序列，实时绘制冰面轨道、金属滑块位姿、稳态高权轨迹（琥珀色）与推力箭头——切换文件即完全重建，而非固定演示视频。
-- **Blender Cycles 参考影片与素材**：`src/blender_scene.py` 程序化建模磨砂冰面、拉丝金属滑块、铜质传感环与景深光斑（Poly Haven CC0 HDRI `studio_kontrast_04`、ambientCG CC0 PBR `Ice003`/`Metal011`），渲染 150 帧 1280×720 参考片；其冷调虚化帧用作视口背景，可通过“模型与说明”页按钮用系统播放器观看。
+## 核心能力
 
-![智能读数](06_截图/01_智能读数.png)
-![批量分析](06_截图/02_批量分析.png)
-![Blender 3D 运动重建帧](06_截图/05_3D运动重建帧.jpg)
+| 模块 | 做了什么 | 关键设计 |
+|---|---|---|
+| **可信 μ 读数** | 集成模型输出 μ，并同时展示 Physics-Huber、GBR-Huber、RandomForest 与 PGAP-Net 分量 | 0.6×Physics-Huber（仅 4 个物理参数）+ 0.4×GBR-Huber 残差校正；样例 000 预测 0.0647（标签 0.0648） |
+| **质量门与自动诊断** | 输出质量风险概率与「可用 / 建议复核 / 高风险」判定；提示采样间隔、尖峰、平台波动、静息段不足、多段牵引等 | 阈值 35% / 65% 写在共享规则 `src/core/rules.py`，来源与用途在界面可查；质量门定位为复核前风险提示 |
+| **不确定性表达** | 主读数下方显示近似 90% 区间；对上传文件 / 启发式基线给出 OOD 提示 | `sigma² = RMSE_oof(q)² + 0.5·Var(分量模型)`，并明确标注「非严格共形预测」与基线启发式估计边界 |
+| **CSV 实时 3D 运动视口** | 按**当前 CSV** 的推进 / 竖向微动 / 横向摆动 / 归一化推力实时绘制滑块位姿、稳态轨迹、推力与时间轴 | Blender Cycles 预渲染冰面背景板、透明金属滑块与冰面倒影；Qt 实时叠加接触阴影、LED 辉光、冰尘粒子、流光扫掠与镜头视差，30 fps 约 4 ms/帧 |
+| **可解释性** | PGAP-Net 稳态注意力 `μ = Σ α_t·((F_t − b)/N)` 无自由回归参数，注意力曲线直接回答「模型看的是哪一段」 | 均匀 / 学习 / Oracle 稳态窗对照 R² = 0.020 / 0.307 / 0.686；平均 IoU 0.264 |
+| **本地桌面工作台** | 四页面：智能读数 / 批量分析 / 数据总览 / 模型与说明；无边框液态玻璃界面；JSON / CSV 导出 | PyQt5 + QThread 后台加载与推理；无 PyTorch 环境自动切换 ONNX Runtime 5 折模型；PyInstaller 独立 exe 与首次引导 |
+| **工程化交付** | 共享核心模块、pytest 回归与 UI 冒烟、ruff、GitHub Actions、依赖分层与锁定 | `core/` 单一规则来源；旧版 Streamlit 归档到 `src/legacy/`；13 项测试覆盖规则、固定输入→固定输出、双后端一致性与界面点击/3D 素材 |
 
-## 项目结构
+---
 
-```
-大作业/
-├── 00_规划/               课题调研与设计方案、大作业规划
-├── 01_资料/               课程资料与模板（按需放入）
-├── 02_代码/               代码、数据、模型与结果（运行说明见 02_代码/README.md）
-│   ├── src/               数据工程、特征、模型、解释、桌面工作台、Blender 场景、报告/PPT 脚本
-│   │   ├── core/          共享业务规则（质量阈值/诊断/不确定性/OOD）与路径解析（源码与打包通用）
-│   │   └── legacy/        归档的旧版 Streamlit 网页演示
-│   ├── tests/             pytest 单测、固定输入→固定输出回归、offscreen UI 冒烟测试
-│   ├── packaging/         PyInstaller 打包脚本、Windows 版本信息与图标资源
-│   ├── data/              229 条独立波形、v5 标签、96 维特征、重采样张量
-│   ├── assets/            Blender 参考影片与海报、CC0 HDRI/PBR、Inter 字体、3D 玻璃图标（来源见 assets/CREDITS.md）
-│   └── outputs/           审计产物、指标、OOF 预测、模型工件（.pt/.onnx）、图表
-├── 03_报告/               最终报告（LaTeX 源码 + 编译 PDF）
-│   └── latex/             main.tex、figures/（可用 XeLaTeX 重新编译）
-├── 04_PPT/                汇报 PPT（16 页，16:9 分析型研报风格）
-├── 05_视频/               讲解视频暂未生成（按需另行录制）
-├── 06_截图/               桌面工作台截图（4 页）与 Blender 3D 影帧
-└── 07_临时文件/           中间产物（不进入提交）
-```
+## 关键结果
+
+| 任务 | 最优方案 | 指标（5 折分组交叉验证） | 解读 |
+|---|---|---|---|
+| **T1 μ 回归** | 集成（0.6×Physics-Huber + 0.4×GBR-Huber） | **MAE = 0.0291 ± 0.0007**，**R² = 0.627 ± 0.019**，MAPE 32.4%，Spearman 0.765 | 显著优于全段均值基线（MAE 0.0512，R² 0.015）与全部端到端深度模型（最优 CNN-BiGRU MAE 0.0371） |
+| **T1 质量可用子集** | 同上 | n = 162：MAE = 0.0277，**R² = 0.718**；需复核 n = 65：R² = −0.030 | 质量门可把可信子集上的读数精度进一步提高 |
+| **T2 质量判别** | LogisticRegression / RandomForest / ExtraTrees | 正类 F1 = 0.545（LR）；ROC-AUC = 0.749（RF）/ 0.745（ET） | 无监督 IsolationForest AUC 仅 0.571，质量弱监督标签不可缺 |
+| **T3 可解释性** | PGAP-Net 稳态注意力 | 均匀 / 学习 / Oracle 稳态窗 R² = 0.020 / 0.307 / 0.686；注意力 IoU = 0.264 | 稳态区间定位是读数精度的核心瓶颈（Oracle 上界 0.686） |
+| **E2 输入消融** | 仅力信号特征（58 维） | MAE 0.0305，R² 0.546；全部 96 维 MAE 0.0313 | 小样本下冗余惯性 / 上下文增加方差；支持 4 参数 Physics-Huber 的设计 |
+| **E4 协议与泛化** | 分组 KFold / 留一族外推 | 随机 KFold vs 分组 KFold：R² 0.539 vs 0.535；留一族：压强×温度(Y) 0.862、速度预实验 0.763、速度族 0.007 | 重复泄漏受控；跨工况外推仍是主要限制 |
+| **E6 误差结构** | 按质量 / 实验族分层 | 组合(Z) MAE 0.0486；长程温度（n=2）MAE 0.0798；μ > 0.35 存在系统性低估 | 后续需补充多金属 / 多工况样本与物理约束 |
+
+**一句话结论**：在 229 条独立波形、标签由规则管线生成的条件下，物理先验特征 + 稳健集成显著优于端到端深度模型；质量门把可信子集上的 R² 提升到 0.718，而稳态区间定位决定读数精度的上限。
+
+完整 E1–E6 表格、阈值/区间/OOD 公式与复现命令见 **[docs/EVALUATION.md](docs/EVALUATION.md)**。
+
+---
+
+## 界面预览
+
+| 智能读数 · 质量门 · CSV 实时 3D | 批量分析 · 后台线程 |
+|---|---|
+| ![智能读数](docs/assets/ui-predict.png) | ![批量分析](docs/assets/ui-batch.png) |
+| **数据总览** · 229 条波形 / 质量构成 / 实验族 | **模型与说明** · 输出映射 / 评测 / 素材边界 |
+| ![数据总览](docs/assets/ui-overview.png) | ![模型与说明](docs/assets/ui-model.png) |
+
+**CSV 实时 3D 视口** —— 不是固定演示视频：每一帧的滑块位姿、稳态轨迹、倒影与辉光都由当前 CSV 的运动学重建结果驱动。
+
+<p>
+  <img src="docs/assets/viewport.png" width="560" alt="CSV 实时 3D 视口">
+  <img src="docs/assets/blender-film.jpg" width="430" alt="Blender Cycles 参考影片帧">
+</p>
+
+- 左：桌面端 `Motion3DPane`（30 fps，Blender Cycles 预渲染冰面 + 透明金属滑块 + 倒影，再叠加实时阴影 / 辉光 / 冰尘 / 视差）；切换样例或上传新 CSV 即完全重建，支持点击播放 / 拖动回看。
+- 右：Blender Cycles 参考影片帧（150 帧 · 1280×720 · 30 fps），可在「模型与说明」页用系统播放器打开。
+- 3D 视口与参考影片均为**名义位移重建演示**（由力累积与惯性微动重建，不含位移编码器或高速相机），用于辅助判断启停与多段牵引，不替代真实运动计量。
+
+---
+
+## 系统架构
+
+![FrictionLab AI 系统架构](docs/assets/architecture.svg)
+
+- **输入**：多通道 CSV → 96 维统计 / 形态 / 频域特征 + 8×192 重采样张量。
+- **三路模型与规则**：物理集成（主读数）、PGAP-Net（稳态注意力 + 质量头）、可解释规则引擎（诊断 / 阈值 / OOD）。
+- **输出**：μ 读数与近似 90% 区间、质量风险与判定、稳态注意力区间、CSV 实时 3D 视口、自动诊断与批量导出。
+
+---
 
 ## 快速开始
 
 ```bash
 cd 02_代码
-# 方式 A（推荐）：直接运行已打包的独立应用（无需安装 Python；本机已构建在 dist/，克隆仓库后先执行 python packaging\build_exe.py 生成）
+```
+
+**方式 A（推荐）：独立桌面应用（无需安装 Python）**
+
+```bash
+# 本机已构建时直接运行（或双击 启动工作台.bat，优先调用 exe）
 dist\FrictionLabAI\FrictionLabAI.exe
 
-# 方式 B：源码运行（只装桌面端轻量依赖，不含 PyTorch，自动使用 ONNX Runtime 5 折 PGAP-Net）
-pip install -r requirements-app.txt
-python src/desktop_app.py           # 或双击 启动工作台.bat（优先调用已打包 exe）
+# 克隆仓库后首次生成（约 389MB，构建产物未纳入 Git）
+pip install -r requirements-app.txt pyinstaller
+python packaging\build_exe.py
+```
 
-# 方式 C：完整开发/复现环境（训练、图表、报告、测试）
+**方式 B：源码运行（轻量桌面依赖，不含 PyTorch，自动使用 ONNX Runtime 5 折 PGAP-Net）**
+
+```bash
+pip install -r requirements-app.txt
+python src/desktop_app.py
+```
+
+**方式 C：完整开发 / 复现环境（训练、图表、报告、PPT 与测试）**
+
+```bash
 pip install -r requirements-dev.txt   # 或 requirements.txt（等价）；锁定版本见 requirements-lock.txt
 ```
 
-完整复现（数据工程 → 经典基线 → 深度模型 → PGAP-Net → 可解释分析 → 图表/报告/PPT）：
+> 环境：Windows 11 + Python 3.12；界面与推理完全本地运行，数据不出本机；首次运行会显示三步引导（可在 `%APPDATA%/FrictionLabAI/config.json` 关闭）。打包版运行日志位于 `%LOCALAPPDATA%/FrictionLabAI/frictionlab.log`。
+>
+> 常用快捷键：`Ctrl+O` 导入 CSV、`Ctrl+E` 导出 JSON、`Ctrl+1..4` 切换页面；双击标题栏最大化 / 还原。
+
+---
+
+## 复现全流程
 
 ```bash
+cd 02_代码
+
+# 1) 数据工程与特征
 python src/data_build.py
+
+# 2) 经典 / 物理模型、深度模型、PGAP-Net 与解释
 python src/models_classic.py
 python src/deep_models.py --stage main
 python src/pgap_net.py
 python src/deep_models.py --stage quality
 python src/interpret.py
-python src/make_figures.py          # 出版级图表
-python src/build_report_latex.py    # LaTeX 报告（默认匿名公开版，同时生成带署名提交版）
-python src/build_ppt.py             # 16 页汇报 PPT（默认匿名公开版；--personal 生成署名版）
+
+# 3) 出版级图表、报告与 PPT
+python src/make_figures.py
+python src/build_report_latex.py     # 默认匿名公开版；--personal 生成署名提交版
+python src/build_ppt.py              # 默认匿名公开版；--personal 生成署名提交版
+
+# 4) 3D 视口素材（可选，需要本地 Blender 5.3 + Cycles GPU）与 PPT 素材
+blender -b --factory-startup -P src/blender_scene.py -- --mode viewport --res 2000x900 --samples 128
+python src/make_viewport_assets.py
+python src/make_ppt_assets.py
+
+# 5) 测试、打包
+QT_QPA_PLATFORM=offscreen python -m pytest -q
+python packaging/build_exe.py
 ```
 
-> 早期 Streamlit 网页演示版已归档到 `src/legacy/streamlit_app.py`（`streamlit run src/legacy/streamlit_app.py`），仅供对照，不再维护；其诊断规则已统一委托 `src/core/rules.py`。
-> 3D 影片重新渲染（可选）：`blender -b --factory-startup -P src/blender_scene.py -- --mode anim --frames-dir <目录>`，再用 ffmpeg 合成 MP4；详见 `src/blender_scene.py` 文件头说明。
-> 公开仓库不包含个人身份信息：带署名的报告 / PPT 由本地 `02_代码/team_local.json`（已 gitignore）生成到 `提交/`，默认输出均为匿名“FrictionLab AI 项目组”；本地打包与测试命令见下文“工程化与验证”。
+> 仓库已包含去重后的 229 条波形、v5 标签、特征表、5 折 ONNX 模型与全部指标产物，无需重新运行竞赛原始程序即可复现图表、报告与桌面端推理。
 
-详细入口、输出说明与可复现性设置见 [02_代码/README.md](02_代码/README.md)。
+---
 
-## 工程化与验证
+## 项目结构
 
-- **独立桌面软件**：PyQt5 界面通过 PyInstaller 打包为 `dist/FrictionLabAI/FrictionLabAI.exe`（onedir，内嵌图标与 `2.1.0.0` 版本信息、首次运行引导）；推理不依赖 PyTorch —— `inference.py` 优先使用 PyTorch，缺失时自动切换 ONNX Runtime（5 折 PGAP-Net 已导出为 `outputs/models/pgap_seed42_fold*.onnx`，数值误差 < 1e-6）；源码与打包版共用 `src/core/paths.py` 路径解析。打包脚本：`python packaging/build_exe.py`。
-- **非阻塞启动与交互**：启动画面极简（Logo + 一行状态 + 进度条），模型由 `EngineLoader(QThread)` 在后台分步加载（进度回调到启动页）；单样本读数与批量分析分别在 `PredictWorker` / `BatchWorker` 线程中执行（推理引擎加锁），界面不再假死；移除了全局鼠标事件过滤，3D 视口缓存背景图层，交互流畅。
-- **单一规则来源**：质量阈值（35%/65%）、自动诊断、近似 90% 区间、OOD 提示与名义位移摘要集中在 `src/core/rules.py`；桌面端、旧版网页与测试共用同一实现，并写入 JSON 导出与界面。
-- **测试与 CI**：`pytest` 共 11 项 —— 规则单测、固定输入→固定输出回归（样例 000/020 的 6 个读数落点）、PyTorch↔ONNX 一致性、上传路径确定性、offscreen UI 冒烟（自动截取 4 页）；GitHub Actions（`.github/workflows/ci.yml`）包含 `ruff` 静态检查与无 PyTorch 的 pytest 任务；`pyproject.toml` 统一 ruff / pytest / mypy 配置。
-- **依赖与锁定**：`requirements-app.txt`（轻量运行时：numpy/pandas/scipy/sklearn/PyQt5/onnxruntime）、`requirements-dev.txt`（训练+图表+报告+测试）、`requirements.txt`（兼容入口=dev）、`requirements-lock.txt`（实测版本锁定）。
-- **界面不确定性表达**：主读数下方显示“近似 90% 区间”（由分组 OOF 残差 RMSE 0.0394/0.0501 与分量模型分歧启发式合成，并注明非严格共形预测）与 OOD 胶囊（已知样例“分布内”；上传文件/启发式基线提示“分布外风险”并说明原因）；质量门卡片展示阈值规则与来源。
-- **许可提示**：PyQt5 为 GPL v3，课程/开源使用无碍；若未来闭源商用分发，建议改用 LGPL 的 PySide6。
+```
+大作业/
+├── README.md                   本文件（项目总览与入口）
+├── docs/
+│   ├── EVALUATION.md           E1–E6 完整指标表、阈值 / 区间 / OOD 规则与复现命令
+│   └── assets/                 README 封面、界面截图、3D 视口与架构图
+├── 00_规划/                    课题调研与设计方案、大作业规划
+├── 01_资料/                    课程资料与模板
+├── 02_代码/                    代码、数据、模型与结果（详见 02_代码/README.md）
+│   ├── src/
+│   │   ├── core/               共享规则（阈值 / 诊断 / 区间 / OOD）与源码/打包路径解析
+│   │   ├── desktop_app.py      PyQt5 工作台（QThread 加载 / 推理、快捷键、自动截图）
+│   │   ├── desktop_theme.py    液态玻璃视觉系统与自绘组件
+│   │   ├── motion3d_pane.py    CSV 实时 3D 视口（Cycles 素材 + 实时光影合成）
+│   │   ├── motion3d.py         名义位移 / 微动重建
+│   │   ├── inference.py        PyTorch / ONNX Runtime 双后端推理
+│   │   ├── legacy/             归档的旧版 Streamlit 演示
+│   │   ├── blender_scene.py    Blender Cycles 场景、参考影片与视口素材渲染
+│   │   ├── make_viewport_assets.py / make_ppt_assets.py  素材后期与 PPT 图表生成
+│   │   └── build_report_latex.py / build_ppt.py           报告与 PPT 生成
+│   ├── tests/                  13 项 pytest：规则、固定输入→输出回归、双后端一致性、界面点击与 3D 素材、UI 冒烟
+│   ├── packaging/              PyInstaller 打包脚本、版本信息 2.1.0.0 与图标
+│   ├── data/                   229 条独立波形、v5 标签、96 维特征、重采样张量
+│   ├── assets/                 Blender 影片 / 视口素材、CC0 HDRI 与 PBR 贴图、字体、图标
+│   └── outputs/                指标、OOF 预测、模型（.pt/.onnx）、图表与 PPT 素材
+├── 03_报告/                    最终报告 PDF（36 页）与 LaTeX 源码
+├── 04_PPT/                     汇报 PPT（16 页，16:9）
+├── 05_视频/                    讲解视频按需另行录制
+├── 06_截图/                    桌面工作台截图（4 页）与 Blender 3D 参考帧
+└── 07_临时文件/                中间产物（不进入提交）
+```
 
-## 报告与汇报
+---
 
-- 最终报告（LaTeX 排版）：[03_报告/FrictionLabAI_大作业报告.pdf](03_报告/FrictionLabAI_大作业报告.pdf)
-- LaTeX 源码：[03_报告/latex/main.tex](03_报告/latex/main.tex)
-- 汇报 PPT（16 页）：[04_PPT/FrictionLabAI_汇报PPT.pptx](04_PPT/FrictionLabAI_汇报PPT.pptx)
-- 设计文档：[00_规划/课题调研与设计方案.md](00_规划/课题调研与设计方案.md)
+## 实验矩阵 E1–E6
 
-## 项目分工（角色）
+| 编号 | 实验 | 回答的问题 | 关键结论 |
+|---|---|---|---|
+| E1 | 主模型对比（15 个模型） | 物理特征集成是否优于深度模型？ | 集成 MAE 0.0291 最优；4 参数 Physics-Huber 0.0305；最优深度 CNN-BiGRU 0.0371 |
+| E2 | 输入特征组消融 | 哪类特征真正有用？ | 58 维力形态特征最优；仅工况上下文 R² 为负 |
+| E3 | 注意力定位消融 | 读数精度的上限由什么决定？ | 均匀 / 学习 / Oracle R² = 0.020 / 0.307 / 0.686 |
+| E4 | 评估协议与留一族外推 | 是否存在泄漏？跨工况能否泛化？ | 随机 vs 分组 KFold 几乎一致；速度族 R² 0.007，外推受限 |
+| E5 | 质量分类 | 能否先判断测量能不能信？ | LR F1 0.545；RF AUC 0.749；无监督 IF 仅 0.571 |
+| E6 | 误差与质量分层 | 误差集中在哪里？ | 可用样本 R² 0.718 vs 需复核 −0.030；组合(Z) / 长程温度误差较大 |
+
+---
+
+## 工程化与质量保障
+
+- **独立桌面软件**：PyInstaller `onedir` 打包为 `dist/FrictionLabAI/FrictionLabAI.exe`（内嵌图标、版本信息 `2.1.0.0`、首次运行引导、数据与模型）；推理不依赖 PyTorch —— 缺失时自动切换 ONNX Runtime（5 折 PGAP-Net 与 PyTorch 数值误差 < 1e-6，已在测试中校验）。
+- **非阻塞交互**：模型由 `EngineLoader(QThread)` 后台分步加载并更新启动页进度；单样本读数与批量分析分别在 `PredictWorker` / `BatchWorker` 线程执行（推理引擎加锁）；移除了全局鼠标移动过滤，3D 视口缓存 Blender 背景图层；标题栏按钮接受按下事件，不再被拖动区域吞掉点击。
+- **单一规则来源**：质量阈值（35% / 65%）、自动诊断、近似 90% 区间、OOD 提示与名义位移摘要集中在 `src/core/rules.py`；桌面端、旧版网页与测试共用同一实现，并写入 JSON 导出。
+- **测试与 CI**：`pytest` 共 **13 项** —— 规则单测、固定输入→固定输出回归（样例 000 / 020 的 6 个读数落点）、PyTorch ↔ ONNX 一致性、上传路径确定性、标题栏 / 工具按钮点击、3D 视口素材与数据更新、offscreen UI 冒烟（自动截取 4 页）；`ruff check src tests` 通过；GitHub Actions 见 `.github/workflows/ci.yml`。
+- **依赖与锁定**：`requirements-app.txt`（轻量运行时：numpy / pandas / scipy / scikit-learn / PyQt5 / onnxruntime）、`requirements-dev.txt`（训练 + 图表 + 报告 + 测试）、`requirements.txt`（兼容入口）、`requirements-lock.txt`（实测版本锁定）。
+- **安全与健壮性**：`torch.load(..., weights_only=True)` 加载检查点；推理引擎线程锁；启动异常写入 `%LOCALAPPDATA%/FrictionLabAI/frictionlab.log`；上传基线启发式与 OOD 状态在界面显式标注。
+
+---
+
+## 局限与边界声明
+
+- 样本仅 229 条、实验族分布不均，Ra / 转速等元数据缺失严重；留一族外推在速度族等工况上明显下降。
+- μ 标签由规则测量管线 v5 生成，**不是独立计量金标准**；三版规则差异约 0.02–0.04，构成精度下界。
+- 质量分类 ROC-AUC 约 0.70–0.75，尚不足以自动剔除低质量样本；质量门定位为**人工复核前的风险提示**。
+- 上传新 CSV 时的静息基线为启发式估计，与训练 v5 基线分布可能不同；界面会给出 OOD 提醒，正式分析请人工确认基线。
+- 3D 视口与 Blender 参考影片均为**名义位移重建演示**：推进由力累积重建，竖向 / 横向微动由加速度与角速度重建（视口对微动做视觉放大），不含位移编码器或高速相机，不替代真实运动计量。
+- 近似 90% 波动区间为启发式合成（OOF 残差 + 分量分歧），**不是严格共形预测**；若用于论文结论请以分组交叉验证指标为准。
+
+---
+
+## 素材、许可与致谢
+
+- **3D 环境与材质（CC0 1.0）**：[Poly Haven — studio_kontrast_04](https://polyhaven.com/a/studio_kontrast_04) HDRI；[ambientCG — Ice003](https://ambientcg.com/view?id=Ice003)、[Metal011](https://ambientcg.com/view?id=Metal011) PBR 贴图。
+- **字体（SIL OFL 1.1）**：Inter、Inter Tight、JetBrains Mono（Google Fonts 静态实例）。
+- **工具**：Blender 5.3（Cycles 离线渲染）、PyQt5 5.15（GPL v3）、ONNX Runtime 1.20（MIT）、PyTorch、scikit-learn、NumPy / pandas / SciPy / Matplotlib。
+- **许可提示**：PyQt5 为 GPL v3，课程学习与开源使用无碍；若未来闭源商用分发，建议迁移至 LGPL 的 PySide6。
+- 图标、界面背景与所有截图均由本项目脚本生成或自绘；完整来源与许可见 [`02_代码/assets/CREDITS.md`](02_代码/assets/CREDITS.md)。
+
+---
+
+## 隐私与仓库历史
+
+- 公开仓库提交历史已重建为匿名单一作者（`FrictionLab AI <frictionlab-ai@users.noreply.github.com>`），不包含成员姓名、学号与个人邮箱；旧版含身份信息的仓库已改为私有归档。
+- 带署名的报告 / PPT 仅由本地 `02_代码/team_local.json`（已 `.gitignore`）生成到 `提交/` 目录，不进入公开仓库；公开仓库中的报告、PPT 与 README 均为「FrictionLab AI 项目组」匿名版本。
+- 评分提交材料位于本地 `提交/`：署名版报告 PDF、LaTeX 源码压缩包、代码压缩包与汇报 PPT。
+
+---
+
+## 团队分工（角色）
 
 | 角色 | 主要分工 |
 |---|---|
 | 数据与实验 | 实验装置调试与数据采集；原始数据核对、清洗、标签版本审计与质量标签规则验证 |
 | 建模与评估 | 数据工程与特征工程；模型训练、消融与评估；可解释性分析与稳态注意力研究 |
-| 系统与文档 | 文献与开源工作调研；图表与可视化设计；工作台开发与测试；报告与 PPT 整理 |
+| 系统与文档 | 文献与开源工作调研；图表与可视化设计；桌面工作台开发、3D 视口与打包测试；报告与 PPT 整理 |
 
-## 更新说明（2026-12-19 v2.1）
+---
 
-- **CSV 实时 3D 运动重建**：新增 `Motion3DPane`（软件透视投影 + 金属/冰面材质感绘制，30 fps，缓存背景图层）：按**当前 CSV** 的推进/竖向微动/横向摆动/归一化推力实时更新滑块位姿、轨迹（稳态段琥珀着色）、推力箭头与时间轴；支持播放/暂停/拖动与随文件切换自动重算。Blender Cycles 150 帧参考影片保留为概念片（可在“模型与说明”页打开）。
-- **独立桌面软件与首次引导**：新增 `packaging/build_exe.py`（PyInstaller onedir、版本信息 `2.1.0.0`、图标、内嵌数据/模型/素材）；模型改由 `EngineLoader(QThread)` 后台分步加载，启动页简化为 Logo + 单行状态 + 进度条；首次运行显示三步引导（可在 `%APPDATA%/FrictionLabAI/config.json` 记录）。新增 `outputs/models/pgap_seed42_fold*.onnx`，无 PyTorch 环境自动使用 ONNX Runtime，数值与 PyTorch 一致（<1e-6）。
-- **性能与响应修复**：移除全局鼠标移动过滤与逐帧背景缩放（修复卡顿）；单样本推理与批量分析迁移到后台线程（`PredictWorker` / `BatchWorker`），计算期间禁用相关控件并显示状态提示，解决“点按钮没反应”。
-- **工程化**：新增 `src/core/`（`paths.py` 统一源码/打包路径；`rules.py` 统一阈值/诊断/区间/OOD）、`src/legacy/` 归档 Streamlit 旧版（诊断委托 core）；`tests/` 11 项 pytest（含固定输入→输出回归与 offscreen UI 冒烟）；`.github/workflows/ci.yml`；`pyproject.toml`；`requirements-app.txt` / `requirements-dev.txt` / `requirements-lock.txt`；`torch.load(..., weights_only=True)` 安全加载。
-- **不确定性与边界**：界面新增近似 90% 区间、OOD 提示（上传文件/启发式基线显式告警）与质量阈值来源说明，并写入 JSON 导出；3D 影片与视口均标注“名义位移重建，非真实位移计量”。
-- **隐私与仓库重建**：公开仓库已重建为匿名历史（唯一作者 `FrictionLab AI <frictionlab-ai@users.noreply.github.com>`，旧提交对象不再公开可访问）；署名版报告 / PPT 仅由本地 gitignore 的 `team_local.json` 生成到 `提交/`；修正报告中过期 μ 统计（均值 0.1248、标准差 0.0710、中位 0.1124、范围 0.030–0.484）。
-- 视频：按用户要求暂未生成，`05_视频/` 目录留空。
+## 引用与参考
 
-## 数据与声明
+- Liefferink et al., *Phys. Rev. X* **11**, 011025 (2021) — 冰-金属摩擦物理与速度 / 温度依赖。
+- 相关开源项目：IcesAEs、ice-friction、ML-Tribo、EDM-Hierarchical-ML、torch-friction 等；详见 [`00_规划/课题调研与设计方案.md`](00_规划/课题调研与设计方案.md) 与报告参考文献。
 
-- 数据来自全国大学生物理实验竞赛（创新）"金属与冰的摩擦系数测量"自研装置，仅用于课程学习与科研交流。
-- μ 标签由规则测量管线 v5 生成，不是独立计量金标准；上传新文件的基线估计为启发式实现。本工具仅用于教学/科研辅助，**不替代计量校准**。
-- 3D 视口与 Blender 参考影片均为基于力累积与惯性微动的**名义位移重建演示**，不含位移编码器或高速相机的真实运动测量；参考影片为样例 020 的离线渲染。
-- 主要参考：Liefferink et al., *Phys. Rev. X* 11, 011025 (2021)；相关开源仓库与工具（IcesAEs、ice-friction、ML-Tribo、EDM-Hierarchical-ML、torch-friction 等）详见报告参考文献与 `00_规划/课题调研与设计方案.md`。
+<p align="right"><sub>FrictionLab AI · 人工智能导论（理工） · 2026</sub></p>
