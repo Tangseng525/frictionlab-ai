@@ -1461,6 +1461,21 @@ def save_config(cfg: dict) -> None:
         pass
 
 
+def _log_path() -> Path:
+    base = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "FrictionLabAI"
+    base.mkdir(parents=True, exist_ok=True)
+    return base / "frictionlab.log"
+
+
+def _log(msg: str) -> None:
+    """启动与错误日志（便于排查源码 / 打包版运行问题）。"""
+    try:
+        with open(_log_path(), "a", encoding="utf-8") as f:
+            f.write(f"[{datetime.datetime.now().isoformat(timespec='seconds')}] {msg}\n")
+    except Exception:
+        pass
+
+
 class EngineLoader(QThread):
     """后台线程加载推理引擎，避免阻塞启动画面与主线程。"""
 
@@ -1473,7 +1488,8 @@ class EngineLoader(QThread):
             engine = InferenceEngine(progress_cb=self.progress.emit)
             self.loaded.emit(engine)
         except Exception as exc:  # pragma: no cover - 运行期保护
-            self.failed.emit(f"{type(exc).__name__}: {exc}")
+            import traceback
+            self.failed.emit(f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}")
 
 
 class PredictWorker(QThread):
@@ -1737,28 +1753,39 @@ def main():
     app.setPalette(pal)
 
     holder: dict = {}
+    _log(f"start frozen={getattr(sys, 'frozen', False)} exe={sys.executable} cwd={os.getcwd()} shots={shots_dir}")
     loading = SplashWindow()
     loading.show()
     app.processEvents()
 
     def on_loaded(engine):
-        holder["engine"] = engine
-        loading.close()
-        ds = engine.ds_df
-        win = MainWindow(engine, ds)
-        holder["win"] = win
-        win.show()
-        QTimer.singleShot(30, lambda: win.predict_page.load_sample(DEFAULT_SAMPLE))
-        if shots_dir is not None:
-            shots_dir.mkdir(parents=True, exist_ok=True)
-            run_shot_sequence(app, win, shots_dir)
-        else:
-            cfg = load_config()
-            if not cfg.get("onboarding_seen"):
-                QTimer.singleShot(700, lambda: _run_onboarding(win, cfg))
+        _log("engine loaded: backend=" + str(getattr(engine, "pgap_backend", "?")))
+        try:
+            holder["engine"] = engine
+            loading.close()
+            ds = engine.ds_df
+            win = MainWindow(engine, ds)
+            holder["win"] = win
+            win.show()
+            QTimer.singleShot(30, lambda: win.predict_page.load_sample(DEFAULT_SAMPLE))
+            if shots_dir is not None:
+                shots_dir.mkdir(parents=True, exist_ok=True)
+                run_shot_sequence(app, win, shots_dir)
+            else:
+                cfg = load_config()
+                if not cfg.get("onboarding_seen"):
+                    QTimer.singleShot(700, lambda: _run_onboarding(win, cfg))
+        except Exception:
+            import traceback
+            _log("on_loaded failed: " + traceback.format_exc())
+            app.quit()
 
     def on_failed(msg: str):
-        loading.set_status("加载失败：" + msg[:64])
+        _log("engine failed: " + msg)
+        loading.set_status("加载失败：" + msg.splitlines()[0][:64])
+        if shots_dir is not None:
+            app.quit()
+            return
         from PyQt5.QtWidgets import QMessageBox
         QMessageBox.critical(None, "FrictionLab AI", "模型加载失败：\n" + msg)
         app.quit()

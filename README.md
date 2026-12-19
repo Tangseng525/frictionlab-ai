@@ -61,7 +61,7 @@ FrictionLab AI 面向全国大学生物理实验竞赛"金属与冰的摩擦系�
 
 ```bash
 cd 02_代码
-# 方式 A（推荐）：直接运行已打包的独立应用（无需安装 Python）
+# 方式 A（推荐）：直接运行已打包的独立应用（无需安装 Python；本机已构建在 dist/，克隆仓库后先执行 python packaging\build_exe.py 生成）
 dist\FrictionLabAI\FrictionLabAI.exe
 
 # 方式 B：源码运行（只装桌面端轻量依赖，不含 PyTorch，自动使用 ONNX Runtime 5 折 PGAP-Net）

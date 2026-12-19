@@ -16,8 +16,6 @@ from typing import Dict, Iterable, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from motion3d import reconstruct_motion
-
 # ----------------------------------------------------------------------------- 阈值（带来源与用途说明）
 RISK_LOW = 0.35   # < 35%：质量可用
 RISK_HIGH = 0.65  # >= 65%：高风险；其间为“建议复核”
@@ -112,6 +110,7 @@ def ood_check(res: Dict, known_id: Optional[str] = None, feature_bounds: Optiona
 
 def motion_summary(raw: Dict, baseline: float, normal_force: float = 3.85) -> Dict:
     """与 motion3d.build_motion_figure 相同口径的名义位移重建摘要（不构建 Plotly 图）。"""
+    from motion3d import reconstruct_motion  # 延迟导入：无 plotly 的打包环境也可用
     m = reconstruct_motion(raw, baseline, normal_force=normal_force, n_frames=36)
     t = np.asarray(m["t"], dtype=float)
     active = np.asarray(m["active"], dtype=float)

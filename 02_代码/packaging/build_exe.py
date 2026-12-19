@@ -42,6 +42,11 @@ def main() -> None:
         "--exclude-module", "lxml", "--exclude-module", "jinja2", "--exclude-module", "grpc",
         "--exclude-module", "tensorboard",
         "--collect-all", "onnxruntime",
+        # joblib 反序列化经典模型时才动态引用 sklearn 类，静态分析发现不了，需显式收集
+        "--collect-all", "sklearn",
+        "--hidden-import", "sklearn.linear_model._huber",
+        "--hidden-import", "sklearn.ensemble._gb",
+        "--hidden-import", "sklearn.ensemble._forest",
         "--add-data", "data;app/data",
         "--add-data", "assets/blender;app/assets/blender",
         "--add-data", "assets/icons;app/assets/icons",

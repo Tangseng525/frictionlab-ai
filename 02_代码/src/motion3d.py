@@ -12,7 +12,6 @@ from typing import Dict
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 
 
 def _smooth(x: np.ndarray, k: int = 5) -> np.ndarray:
@@ -125,7 +124,8 @@ def reconstruct_motion(raw: Dict[str, np.ndarray], baseline: float, normal_force
 
 
 def build_motion_figure(raw: Dict[str, np.ndarray], baseline: float, normal_force: float = 3.85,
-                        pred_mu: float | None = None, file_label: str = "") -> tuple[go.Figure, Dict]:
+                        pred_mu: float | None = None, file_label: str = "") -> tuple:
+    import plotly.graph_objects as go
     m = reconstruct_motion(raw, baseline, normal_force)
     t = m["t"]; progress = m["progress"]; lift = m["lift"]; lateral = m["lateral"]
     active = m["active"]; force_norm01 = m["force_norm01"]; frame_idx = m["frame_idx"]
