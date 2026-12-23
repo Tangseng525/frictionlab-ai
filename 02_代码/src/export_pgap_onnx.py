@@ -32,7 +32,7 @@ class _ExportWrap(torch.nn.Module):
         return alpha, qlogit
 
 
-def main() -> None:
+def export_all() -> None:
     norms = {}
     for k in range(5):
         ck_path = MODELS / f"pgap_seed42_fold{k}.pt"
@@ -77,6 +77,10 @@ def main() -> None:
             print(f"  fold{k}: max|Δalpha|={da:.2e}  max|Δqlogit|={dq:.2e}")
     except Exception as exc:
         print("[warn] verify skipped:", exc)
+
+
+def main() -> None:
+    export_all()
 
 
 if __name__ == "__main__":

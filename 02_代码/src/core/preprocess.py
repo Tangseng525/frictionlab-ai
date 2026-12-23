@@ -15,6 +15,7 @@ from typing import Dict, Tuple
 
 import numpy as np
 import pandas as pd
+from numpy.lib.stride_tricks import sliding_window_view
 
 WIN_LEN = 192  # 全记录时间归一化重采样点数（典型 20 s 记录 ≈ 10 Hz）
 FS = 10.0
@@ -28,6 +29,13 @@ QUALITY_SPIKE_THR = 0.03
 QUALITY_N_STEADY_THR = 5
 
 
+def _window_stds(F: np.ndarray, win: int) -> np.ndarray:
+    """所有长度为 win 的滑窗样本标准差（ddof=1），用滑窗视图一次算完。"""
+    if win <= 1 or len(F) < win:
+        return np.zeros(max(len(F) - win + 1, 0), dtype=np.float64)
+    return np.std(sliding_window_view(F, win), axis=1, ddof=1)
+
+
 def robust_baseline(F: np.ndarray, dt: float) -> Tuple[float, float]:
     """训练数据自动基线兜底：找最平稳的 0.6 s 窗，返回 (baseline, noise_sigma)。
 
@@ -36,12 +44,12 @@ def robust_baseline(F: np.ndarray, dt: float) -> Tuple[float, float]:
     n = len(F)
     win = max(3, int(round(0.6 / max(dt, 1e-6))))
     win = min(win, n)
-    best_i, best_std = 0, float("inf")
-    for i in range(0, n - win + 1):
-        seg = F[i:i + win]
-        sd = float(np.std(seg, ddof=1)) if win > 1 else 0.0
-        if sd < best_std:
-            best_std, best_i = sd, i
+    sds = _window_stds(F, win)
+    if len(sds):
+        best_i = int(np.argmin(sds))
+        best_std = float(sds[best_i])
+    else:
+        best_i, best_std = 0, 0.0
     seg = F[best_i:best_i + win]
     b = float(np.median(seg))
     mad = float(np.median(np.abs(seg - b)))
@@ -61,16 +69,17 @@ def estimate_baseline_upload(F: np.ndarray, dt: float) -> float:
     wn = max(3, int(round(0.6 / max(dt, 1e-6))))
     wn = min(wn, max(3, n // 2))
     wn = min(wn, n)
-    sd0 = float(np.std(F[:wn], ddof=1)) if wn > 1 else 0.0
-    sd1 = float(np.std(F[-wn:], ddof=1)) if wn > 1 else 0.0
-    sds = [float(np.std(F[j:j + wn], ddof=1)) if wn > 1 else 0.0 for j in range(0, n - wn + 1)]
-    noise = min(sds)
+    sds = _window_stds(F, wn)
+    if len(sds):
+        sd0, sd1, noise = float(sds[0]), float(sds[-1]), float(np.min(sds))
+    else:
+        sd0 = sd1 = noise = 0.0
     quiet_lim = max(3.0 * noise, 0.08)
     if sd0 <= quiet_lim:
         return float(np.median(F[:wn]))
     if sd1 <= quiet_lim:
         return float(np.median(F[-wn:]))
-    bi = int(np.argmin(sds))
+    bi = int(np.argmin(sds)) if len(sds) else 0
     return float(np.mean(F[bi:bi + wn]))
 
 
@@ -85,11 +94,12 @@ def interp_grid(vals: np.ndarray, t: np.ndarray, grid: np.ndarray, edge: str = "
     return np.interp(grid, tt, v, left=0.0, right=0.0).astype(np.float32)
 
 
-def process_one(raw: Dict[str, np.ndarray], label: pd.Series) -> tuple:
+def process_one(raw: Dict[str, np.ndarray], label: pd.Series, fft_version: str = "v1") -> tuple:
     """单条记录：基线/符号归一化、全记录时间归一化重采样、稳态掩码、特征。
 
     采用“整条记录 → 固定长度重采样”而非按起点裁剪：一条记录可能包含多次牵引，
     整记录重采样可覆盖任意位置的稳态平台，避免事件起点误判导致平台落在窗外。
+    fft_version 默认 v1（主特征集）；v2 仅用于并行频段对比实验。
     """
     t = raw["t"].astype(np.float64)
     F = raw["F"].astype(np.float64)
@@ -136,10 +146,15 @@ def process_one(raw: Dict[str, np.ndarray], label: pd.Series) -> tuple:
     if np.isfinite(s0) and np.isfinite(s1) and s1 > s0:
         steady[((grid >= s0 - 1e-9) & (grid <= s1 + 1e-9))] = 1
 
+    # 惯性力质量常数优先取标签/元数据中的 质量kg，缺失或非法由 features 回退默认值
+    mass_raw = label.get("质量kg", np.nan)
+    mass_kg = float(mass_raw) if mass_raw is not None and np.isfinite(float(mass_raw)) and float(mass_raw) > 0 else None
     rec = {"raw": raw, "y": y, "N": N, "baseline": b, "noise": noise, "dt": dt,
            "window": window, "fs_eff": fs_eff}
+    if mass_kg is not None:
+        rec["mass_kg"] = mass_kg
     from features import extract_features
-    feats = extract_features(rec)
+    feats = extract_features(rec, fft_version=fft_version)
 
     scalars = {
         "dt": dt,

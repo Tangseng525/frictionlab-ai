@@ -1,22 +1,28 @@
-[
-  {
-    "fold": 0,
-    "path": "D:\\大二上课程\\人工智能导论\\大作业\\02_代码\\outputs\\models\\pgap_seed42_fold0.pt"
-  },
-  {
-    "fold": 1,
-    "path": "D:\\大二上课程\\人工智能导论\\大作业\\02_代码\\outputs\\models\\pgap_seed42_fold1.pt"
-  },
-  {
-    "fold": 2,
-    "path": "D:\\大二上课程\\人工智能导论\\大作业\\02_代码\\outputs\\models\\pgap_seed42_fold2.pt"
-  },
-  {
-    "fold": 3,
-    "path": "D:\\大二上课程\\人工智能导论\\大作业\\02_代码\\outputs\\models\\pgap_seed42_fold3.pt"
-  },
-  {
-    "fold": 4,
-    "path": "D:\\大二上课程\\人工智能导论\\大作业\\02_代码\\outputs\\models\\pgap_seed42_fold4.pt"
-  }
-]
+{
+  "seed": 42,
+  "n_folds": 5,
+  "training_protocol": "inner_early_stopping",
+  "description": "每折在外折训练集内再按分组切 5/6 训练、1/6 早停，保存内层早停模型；未在外折全量训练集上重训。",
+  "checkpoints": [
+    {
+      "fold": 0,
+      "path": "/workspace/frictionlab-ai-5mcpuwx8/02_代码/outputs/models/pgap_seed42_fold0.pt"
+    },
+    {
+      "fold": 1,
+      "path": "/workspace/frictionlab-ai-5mcpuwx8/02_代码/outputs/models/pgap_seed42_fold1.pt"
+    },
+    {
+      "fold": 2,
+      "path": "/workspace/frictionlab-ai-5mcpuwx8/02_代码/outputs/models/pgap_seed42_fold2.pt"
+    },
+    {
+      "fold": 3,
+      "path": "/workspace/frictionlab-ai-5mcpuwx8/02_代码/outputs/models/pgap_seed42_fold3.pt"
+    },
+    {
+      "fold": 4,
+      "path": "/workspace/frictionlab-ai-5mcpuwx8/02_代码/outputs/models/pgap_seed42_fold4.pt"
+    }
+  ]
+}

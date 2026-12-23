@@ -175,13 +175,17 @@ def main() -> None:
     # ================= E1 主任务回归对比 =================
     print("[E1] 主任务回归对比 ...")
     reg_rows, summary_rows, oof_store = [], [], {}
-    splits_by_seed = {}
+    splits_by_seed, fold_by_seed = {}, {}
+    idx_valid = np.where(valid)[0]
     for seed in SEEDS:
         sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
         bins = pd.qcut(df.loc[valid, "y"], q=4, labels=False, duplicates="drop").astype(int).values
-        idx_valid = np.where(valid)[0]
         splits = list(sgkf.split(idx_valid, bins, groups_all[idx_valid]))
         splits_by_seed[seed] = splits
+        fold_arr = np.full(len(df), -1, dtype=int)
+        for fi, (_, te_loc) in enumerate(splits):
+            fold_arr[idx_valid[te_loc]] = fi
+        fold_by_seed[seed] = fold_arr
         for name, factory in make_reg_models(seed).items():
             oof = np.full(len(df), np.nan)
             t0 = time.time()
@@ -202,7 +206,6 @@ def main() -> None:
             print(f"  seed={seed} {name:20s} MAE={pooled['MAE']:.4f} R2={pooled['R2']:.3f}")
 
     # 物理先验模型 Physics-Huber：仅使用活跃段分位数 (q10, q25, q50) + 稳健 Huber 回归
-    idx_valid = np.where(valid)[0]
     ph_cols = ["f_act_q10", "f_act_q25", "f_act_q50"]
     Xh = df[ph_cols].astype(float).values
     for seed in SEEDS:
@@ -224,6 +227,8 @@ def main() -> None:
     reg_fold_df = pd.DataFrame(reg_rows)
     reg_sum_df = pd.DataFrame(summary_rows)
     reg_fold_df.to_csv(MET / "e1_regression_folds.csv", index=False, encoding="utf-8-sig")
+    # 按模型×种子汇总的指标（不是逐样本 OOF），改名 *_by_seed.csv 并保留旧文件名兼容别名
+    reg_sum_df.to_csv(MET / "e1_regression_by_seed.csv", index=False, encoding="utf-8-sig")
     reg_sum_df.to_csv(MET / "e1_regression_oof.csv", index=False, encoding="utf-8-sig")
 
     # 汇总 mean±std（跨种子 OOF 指标 + 折内指标）
@@ -261,6 +266,18 @@ def main() -> None:
         Spearman_mean=("Spearman", "mean"), fit_time_mean=("fit_time_s", "mean"),
     ).reset_index()
     agg = pd.concat([agg, ens_agg], ignore_index=True).sort_values("MAE_mean").reset_index(drop=True)
+
+    # 真实逐样本 OOF（每个 seed 一份宽表：id/fold/y_true + 各模型 pred_*；仅含 μ 有效的 227 条）
+    for seed in SEEDS:
+        oof_df = pd.DataFrame({
+            "id": df["id"].values[valid],
+            "fold": fold_by_seed[seed][valid].astype(int),
+            "y_true": y_all[valid],
+        })
+        for name in list(make_reg_models(seed).keys()) + ["Physics-Huber", ens_names]:
+            key = "Ensemble" if name == ens_names else name
+            oof_df[f"pred_{key}"] = np.asarray(oof_store[(name, seed)], dtype=float)[valid]
+        oof_df.to_csv(PRED / f"oof_e1_classic_seed{seed}.csv", index=False, encoding="utf-8-sig")
     agg_with_b0 = pd.concat([pd.DataFrame([b0_row]), agg], ignore_index=True)
     agg_with_b0.to_csv(MET / "e1_regression_summary.csv", index=False, encoding="utf-8-sig")
     best_model = agg.iloc[0]["model"]
@@ -404,9 +421,14 @@ def main() -> None:
     n_pos = int(q_all.sum()); n_neg = int(len(q_all) - n_pos)
     pos_weight = n_neg / max(n_pos, 1)
     q_rows, q_sum_rows, q_oof_store = [], [], {}
+    q_fold_by_seed = {}
     for seed in SEEDS:
         sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
         splits = list(sgkf.split(X_all, q_all, groups_all))
+        fold_arr = np.full(len(df), -1, dtype=int)
+        for fi, (_, te) in enumerate(splits):
+            fold_arr[te] = fi
+        q_fold_by_seed[seed] = fold_arr
         for name, factory in make_clf_models(seed, pos_weight).items():
             oof_prob = np.full(len(df), np.nan)
             for tr, te in splits:
@@ -450,7 +472,20 @@ def main() -> None:
     q_fold_df = pd.DataFrame(q_rows + iso_rows)
     q_sum_df = pd.DataFrame(q_sum_rows)
     q_fold_df.to_csv(MET / "e5_quality_folds.csv", index=False, encoding="utf-8-sig")
+    # 按模型×种子汇总的质量指标（非逐样本 OOF）：改名 *_by_seed.csv，保留旧文件兼容别名
+    q_sum_df.to_csv(MET / "e5_quality_by_seed.csv", index=False, encoding="utf-8-sig")
     q_sum_df.to_csv(MET / "e5_quality_oof.csv", index=False, encoding="utf-8-sig")
+    # 真实逐样本 OOF 概率（229 条，每样本恰在一个验证折）
+    for seed in SEEDS:
+        q_oof_df = pd.DataFrame({
+            "id": df["id"].values,
+            "fold": q_fold_by_seed[seed].astype(int),
+            "y_true": q_all.astype(int),
+        })
+        for name in list(make_clf_models(seed, pos_weight).keys()):
+            q_oof_df[f"prob_{name}"] = np.asarray(q_oof_store[(name, seed)], dtype=float)
+        q_oof_df["score_IsolationForest"] = np.asarray(q_oof_store[("IsolationForest(无监督)", seed)], dtype=float)
+        q_oof_df.to_csv(PRED / f"oof_e5_quality_seed{seed}.csv", index=False, encoding="utf-8-sig")
     q_agg = q_sum_df.groupby("model").agg(
         Accuracy_mean=("Accuracy", "mean"), Accuracy_std=("Accuracy", "std"),
         F1_pos_mean=("F1_pos", "mean"), F1_pos_std=("F1_pos", "std"),

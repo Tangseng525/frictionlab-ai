@@ -120,7 +120,13 @@ def build_tables(team: dict):
     e4f = pd.read_csv(MET / "e4_protocol_folds.csv")
     e5 = pd.read_csv(MET / "e5_quality_summary.csv").sort_values("F1_pos_mean", ascending=False)
     e5d = pd.read_csv(MET / "e5_deep_quality.csv")
+    e5ds = pd.read_csv(MET / "e5_deep_quality_summary.csv") \
+        if (MET / "e5_deep_quality_summary.csv").exists() else None
     e5dp = e5d[e5d["fold"] == -1].iloc[0]
+    ci_cal = json.load(open(MET / "uncertainty_calibration.json", encoding="utf-8")) \
+        if (MET / "uncertainty_calibration.json").exists() else {}
+    ci_cov = pd.read_csv(MET / "e6_interval_coverage.csv", encoding="utf-8-sig") \
+        if (MET / "e6_interval_coverage.csv").exists() else pd.DataFrame()
     by_q = pd.DataFrame(summ["error_by_quality"])
     by_fam = pd.DataFrame(summ["error_by_family"])
     iou = pd.read_csv(MET / "e6_attention_iou.csv")
@@ -159,6 +165,61 @@ def build_tables(team: dict):
     T["QC_N_STEADY_THR"] = str(int(QUALITY_N_STEADY_THR))
     T["RISK_LOW_PCT"] = f"{RISK_LOW * 100:.0f}"
     T["RISK_HIGH_PCT"] = f"{RISK_HIGH * 100:.0f}"
+    # 不确定性区间：优先来自 E6 校准产物，真实标注“覆盖率实测”
+    T["CI_RMSE_USABLE"] = f"{float(ci_cal.get('rmse_usable', 0.03942)):.4f}"
+    T["CI_RMSE_REVIEW"] = f"{float(ci_cal.get('rmse_review', 0.05005)):.4f}"
+    cov_map = ci_cov.set_index("group") if len(ci_cov) and "group" in ci_cov.columns else pd.DataFrame()
+    if len(cov_map) and "overall" in cov_map.index:
+        ov = cov_map.loc["overall"]
+        T["CI_COVERAGE_PCT"] = f"{float(ov['empirical_coverage']) * 100:.1f}"
+        T["CI_MEAN_WIDTH"] = f"{float(ov['mean_width']):.4f}"
+    else:
+        T["CI_COVERAGE_PCT"] = "—"
+        T["CI_MEAN_WIDTH"] = "—"
+    T["CI_COVERAGE_CONCLUSION"] = esc(str(ci_cal.get("coverage_conclusion", "尚未生成覆盖率实测结果。")))
+
+    # 正文中的模型数值也由指标表注入，避免重训后正文与表格不一致
+    def _mval(model: str, col: str, default: float = float("nan")) -> float:
+        row = e1[e1["model"] == model]
+        return float(row[col].iloc[0]) if len(row) else default
+    T["CNNBI_MAE"] = f"{_mval('CNN-BiGRU', 'MAE_mean'):.4f}"
+    T["CNNBI_R2"] = f"{_mval('CNN-BiGRU', 'R2_mean'):.3f}"
+    T["PGAP_MAE"] = f"{_mval('PGAP-Net', 'MAE_mean'):.4f}"
+    T["PGAP_R2"] = f"{_mval('PGAP-Net', 'R2_mean'):.3f}"
+    T["CNN_MAE"] = f"{_mval('1D-CNN', 'MAE_mean'):.4f}"
+    T["BIGRU_MAE"] = f"{_mval('BiGRU', 'MAE_mean'):.4f}"
+    pg_bs = pd.read_csv(MET / "e1_pgap_by_seed.csv", encoding="utf-8-sig") \
+        if (MET / "e1_pgap_by_seed.csv").exists() else pd.DataFrame()
+    T["PGAP_SPEARMAN"] = f"{float(pg_bs['Spearman'].mean()):.3f}" if len(pg_bs) else "—"
+    e3i = e3.set_index("attention")
+    def _e3val(name: str, col: str, default: float = float("nan")) -> float:
+        return float(e3i.loc[name, col]) if name in e3i.index else default
+    T["E3_UNIFORM_R2"] = f"{_e3val('均匀注意力(整段平均)', 'R2'):.3f}"
+    T["E3_UNIFORM_MAE"] = f"{_e3val('均匀注意力(整段平均)', 'MAE'):.4f}"
+    T["E3_LEARN_R2"] = f"{_e3val('PGAP-Net学习注意力', 'R2'):.3f}"
+    T["E3_LEARN_MAE"] = f"{_e3val('PGAP-Net学习注意力', 'MAE'):.4f}"
+    T["E3_ORACLE_R2"] = f"{_e3val('Oracle稳态窗(v5)', 'R2'):.3f}"
+    T["E3_ORACLE_MAE"] = f"{_e3val('Oracle稳态窗(v5)', 'MAE'):.4f}"
+    att = summ.get("attention", {})
+    T["ATT_IOU_MEAN"] = f"{float(att.get('iou_mean', 0.0)):.3f}"
+    T["ATT_IOU_STD"] = f"{float(att.get('iou_std', 0.0)):.3f}"
+    T["ATT_MASS_MEAN"] = f"{float(att.get('mass_in_steady_mean', 0.0)):.3f}"
+    T["ATT_CENTER_DIFF"] = f"{float(att.get('center_diff_mean', 0.0)):.3f}"
+    ci_rows = []
+    if len(ci_cov):
+        gname = {"overall": "全部有效样本", "usable": "质量可用 (0)", "review": "需复核 (1)"}
+        for _, r in ci_cov.iterrows():
+            ci_rows.append([
+                gname.get(str(r["group"]), esc(r["group"])), int(r["n"]),
+                f"{float(r['nominal_coverage']) * 100:.0f}\\%",
+                f"{float(r['empirical_coverage']) * 100:.1f}\\%（覆盖率实测）",
+                f"{float(r['mean_width']):.4f}", f"{float(r['median_width']):.4f}",
+                f"{float(r['mean_sigma']):.4f}",
+            ])
+    T["TABLE_UNCERTAINTY"] = table(
+        "近似 90\\% 波动区间的覆盖率实测与区间宽度（分组 OOF，未按覆盖率调整区间宽度）", "tab:uncertainty",
+        "@{}lcccccc@{}", ["分组", "n", "名义覆盖率", "覆盖率", "平均宽度", "中位宽度", "平均 $\\sigma$"],
+        ci_rows, size="\\footnotesize") if ci_rows else ""
     T["TABLE_TEAM"] = team_block(team)[2]
     T["TABLE_TASKS"] = table(
         "任务矩阵定义（T1 主回归 + T2 辅助质量分类 + T3 可解释分析）", "tab:tasks", "@{}cp{2.6cm}p{4.3cm}p{3.0cm}p{2.9cm}@{}",
@@ -302,8 +363,17 @@ def build_tables(team: dict):
         [[esc(r["family"]), int(r["n"]), f"{r['MAE']:.4f}", f"{r['R2']:.3f}"] for _, r in lofo.iterrows()], size="\\small")
     qrows = [[esc(r["model"]), f"{r['Accuracy_mean']:.3f}", f"{r['F1_pos_mean']:.3f}", f"{r['F1_macro_mean']:.3f}",
               f"{r['ROC_AUC_mean']:.3f}", f"{r['PR_AUC_mean']:.3f}"] for _, r in e5.iterrows()]
-    qrows.append(["QualityCNN（深度）", f"{e5dp['Accuracy']:.3f}", f"{e5dp['F1_pos']:.3f}", f"{e5dp['F1_macro']:.3f}",
-                  f"{e5dp['ROC_AUC']:.3f}", f"{e5dp['PR_AUC']:.3f}"])
+    if e5ds is not None and len(e5ds):
+        qr = e5ds.iloc[0]
+        qrows.append(["QualityCNN（深度，3 种子均值±标准差）",
+                      f"{qr['Accuracy_mean']:.3f}$\\pm${qr['Accuracy_std']:.3f}",
+                      f"{qr['F1_pos_mean']:.3f}$\\pm${qr['F1_pos_std']:.3f}",
+                      f"{qr['F1_macro_mean']:.3f}$\\pm${qr['F1_macro_std']:.3f}",
+                      f"{qr['ROC_AUC_mean']:.3f}$\\pm${qr['ROC_AUC_std']:.3f}",
+                      f"{qr['PR_AUC_mean']:.3f}$\\pm${qr['PR_AUC_std']:.3f}"])
+    else:
+        qrows.append(["QualityCNN（深度）", f"{e5dp['Accuracy']:.3f}", f"{e5dp['F1_pos']:.3f}", f"{e5dp['F1_macro']:.3f}",
+                      f"{e5dp['ROC_AUC']:.3f}", f"{e5dp['PR_AUC']:.3f}"])
     T["TABLE_E5"] = table(
         "E5 信号质量分类结果（5 折分组 CV；深度为 5 折 OOF）", "tab:e5", "@{}lccccc@{}",
         ["模型", "Accuracy", "F1$_{\\text{pos}}$", "F1$_{\\text{macro}}$", "ROC-AUC", "PR-AUC"],

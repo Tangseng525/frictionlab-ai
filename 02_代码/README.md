@@ -20,8 +20,9 @@
 - 标签：使用 2026-11-17 版 v5 C 核心（`friction_plain.exe --list`）对 229 条独立波形重算，结果保存为 `data/labels_v5.csv`（包含 μ、Sμ、稳态起止、CV、尖峰比例、质量标记、正压力 N 等 44 列）。仓库已包含该文件，**无需重新运行物理竞赛原始程序**。
 - 处理后的数据：
   - `data/dataset.csv`：229 条记录的元数据、标签、质量弱监督标签与重采样统计
-  - `data/features.csv`：96 维特征矩阵
+  - `data/features.csv`：96 维主特征矩阵（`FEATURE_VERSION=f96-v5.1`，含 6 维 FFT 频域特征）
   - `data/windows.npz`：8 通道 × 192 点重采样张量、通道掩码、稳态区间掩码
+  - FFT v2 并行实验特征在 `outputs/experiments/features_v2.csv`（按归一化频率切分，未替换主特征；是否切换见 `outputs/metrics/e7_fft_v2_decision.json`）
 - 若需要从原始竞赛目录重新构建（可选）：`python src/data_build.py --src "原03-04_修订版路径" --recompute-labels`。仓库内默认直接复用已生成的清单与标签。
 - **`labels_v5.csv` 改写说明**：`python src/data_build.py`（不带 `--recompute-labels`）会读取现有标签、对齐 `id` / `file_name_local` 后**重写** `data/labels_v5.csv`（不改变 μ 等规则列口径）；只有带 `--recompute-labels` 时才会调用 `friction_plain.exe --list` **全量重算并覆盖**该文件（需要原始竞赛程序）。不想改动该文件时请使用 `python src/data_build.py --help` 了解参数并避免重复运行。
 - 解析失败的单条 CSV 会被显式排除并在 `outputs/audit/data_audit.json` 的 `parse_failure_count` / `parse_failures` 中记录，不再以零填充混入训练集。
@@ -50,9 +51,10 @@
 │   └── CREDITS.md           全部素材来源与许可
 ├── outputs/
 │   ├── audit/                数据审计 JSON/CSV
-│   ├── metrics/              全部实验指标 CSV/JSON
-│   ├── predictions/          OOF 预测、注意力权重
-│   ├── models/               训练好的模型工件（.joblib / .pt）
+│   ├── metrics/              全部实验指标 CSV/JSON（含 e3_attention_ablation.csv、uncertainty_calibration.json、e6_interval_coverage.csv、e7_fft_v2_comparison.csv）
+│   ├── predictions/          逐样本真实 OOF（oof_e1_classic/deep/pgap_seed*.csv、oof_e5_quality/cnn_seed*.csv）、注意力权重
+│   ├── experiments/          FFT v2 并行实验特征与按种子明细（不替换主特征）
+│   ├── models/               训练好的模型工件（.joblib / .pt / .onnx）；其他种子实验 checkpoint 在 models/experiments/
 │   ├── blender/              motion_020.json（Blender 动画运动参数）
 │   ├── ppt_assets/           PPT 封面/背景、圆角截图与 E1/E5/E6 定制图表（由 make_ppt_assets.py 生成）
 │   └── figures/              全部结果图（PNG）
@@ -63,7 +65,8 @@
     ├── models_classic.py     E1/E2/E4/E5 经典/物理模型、输入消融、协议对比、质量分类
     ├── deep_models.py        1D-CNN / BiGRU / CNN-BiGRU 与 QualityCNN
     ├── pgap_net.py           PGAP-Net（稳态分割注意力 + 物理读数 + 质量多任务）
-    ├── interpret.py          E6 可解释性与误差分析、结果汇总
+    ├── interpret.py          E3 注意力消融、区间校准 JSON、E6 覆盖率/误差分析与结果汇总
+    ├── fft_v2_experiment.py  E7 FFT 频段 v2 并行对比实验（不改主特征集）
     ├── make_figures.py       出版级图表重绘（统一字体/配色/间距，避免重叠）
     ├── inference.py          集成模型 + PGAP-Net 5 折推理封装
     ├── core/                 共享核心：paths.py（路径）+ rules.py（阈值/诊断/不确定性/OOD/运动摘要）+ preprocess.py（预处理/基线/质量标签）+ metrics_view.py（指标展示字典）
@@ -96,22 +99,25 @@ python src/data_build.py
 # 2) 经典/物理模型：E1 主对比、E2 输入消融、E4 协议对比、E5 质量分类（约 3–5 分钟）
 python src/models_classic.py
 
-# 3) 深度时序模型主实验：1D-CNN / BiGRU / CNN-BiGRU（约 2–3 分钟，GPU 更快）
+# 3) 深度时序模型主实验：1D-CNN / BiGRU / CNN-BiGRU × 3 种子（CPU 约 11 分钟，GPU 更快）
 python src/deep_models.py --stage main
 
-# 4) PGAP-Net 5 折训练（约 1–2 分钟）
+# 4) PGAP-Net 5 折 × 3 种子训练（CPU 约 3–4 分钟；seed=42 为部署版并自动同步导出 ONNX）
 python src/pgap_net.py
 
-# 5) 深度质量分类器 QualityCNN
+# 5) 深度质量分类器 QualityCNN × 3 种子（CPU 约 3 分钟）
 python src/deep_models.py --stage quality
 
-# 6) 可解释性与结果汇总（E6，生成 results_summary.json）
+# 6) E3 注意力消融、区间校准 JSON、E6 覆盖率与结果汇总
 python src/interpret.py
 
-# 7) 重绘出版级图表（报告/PPT 共用）
+# 7) E7 FFT v2 并行对比实验（仅写 outputs/experiments 与对比表，不改 data/features.csv）
+python src/fft_v2_experiment.py
+
+# 8) 重绘出版级图表（报告/PPT 共用）
 python src/make_figures.py
 
-# 8) 启动本地桌面工作台（推荐；或双击 启动工作台.bat）
+# 9) 启动本地桌面工作台（推荐；或双击 启动工作台.bat）
 python src/desktop_app.py
 
 # 可选：归档的旧版网页演示（非主要交付入口）
@@ -138,11 +144,14 @@ python src/build_ppt.py            # 生成 04_PPT/*.pptx
 
 ## 5. 可复现性说明
 
-- 随机种子：经典模型 42 / 2025 / 2026；深度模型 seed = 42，折内 seed = 42 + fold；所有 `random_state` 已固定。
+- 随机种子：经典模型与深度模型（E1 回归 1D-CNN/BiGRU/CNN-BiGRU/PGAP-Net、E5 质量 QualityCNN）统一使用 42 / 2025 / 2026 三个种子；折内 seed = seed + fold；所有 `random_state` 已固定。CPU 下深度训练默认单线程（`FRICTION_TORCH_THREADS` 可覆盖），避免小模型线程争用并提升可复现性。
 - 数据划分：`StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)`，分组键 = `实验族 + 文件名工况码`；深度模型内部早停验证集按分组再切 15%，测试折不参与任何拟合/早停/阈值选择。
-- 输出：所有指标（`outputs/metrics/*.csv/json`）、OOF 预测（`outputs/predictions/`）、模型权重（`outputs/models/`）、图表（`outputs/figures/`）均由脚本自动生成。
-- 复现差异：经典模型与特征工程完全确定性可复现；GPU 非确定性算子可能使深度模型末位小数有微小波动。
-- 硬件与耗时参考：NVIDIA GPU（PyTorch CUDA 可用）下数据工程约 10 s、经典实验约 3–5 min、深度主实验约 2–3 min、PGAP-Net 约 1–2 min；纯 CPU 下深度训练会慢 3–5 倍。
+- 输出：所有指标（`outputs/metrics/*.csv/json`）、逐样本 OOF（`outputs/predictions/oof_*_seed*.csv`）、模型权重（`outputs/models/`）、图表（`outputs/figures/`）均由脚本自动生成。旧的按模型×种子汇总指标改名为 `*_by_seed.csv`（`e1_regression_by_seed.csv`、`e5_quality_by_seed.csv`、`e1_pgap_by_seed.csv`），同时保留同内容的 `*_oof.csv` 兼容别名；真实逐样本 OOF 在 `outputs/predictions/`（E1 回归 227 行、E5 质量 229 行，每样本恰在一个验证折）。
+- PGAP-Net checkpoint 口径：外层 5 折分组 CV 中，每折再把外折训练集按分组切 5/6 训练、1/6 早停，部署 checkpoint 保存的是**内层早停模型**，不是外折全量重训模型（元数据见 `outputs/models/pgap_checkpoints.json`）；seed=2025/2026 实验 checkpoint 独立存于 `outputs/models/experiments/`，不覆盖 seed=42 部署工件。重训 seed=42 后 `export_pgap_onnx.export_all()` 会自动同步导出 ONNX 与 `pgap_norm.json`。
+- 区间校准：`outputs/metrics/uncertainty_calibration.json` 记录分组 OOF RMSE、残差分位与样本数；`core.rules.uncertainty_interval` 优先读取它，缺失时回退常量。E6 在 OOF 上实测覆盖率与区间宽度，UI/报告标注「覆盖率实测」（当前实测 93.4%，名义 90%，未调整区间宽度）。
+- 特征性能与等价性：滑窗中位数、Hampel 与基线窗口标准差已向量化，质量常数优先取标签/元数据“质量kg”（缺失回退 0.3926）；全量 229 条重算与 `data/features.csv` 逐列最大差异 <1e-9（实测 3.6e-12），`features.csv` 与 `windows.npz` 哈希不变。
+- 复现差异：经典模型与特征工程完全确定性可复现；GPU 非确定性算子可能使深度模型末位小数有微小波动；CPU 单线程重训后深度数值与旧单 seed 表不同属正常重训结果。
+- 硬件与耗时参考：本机 5 vCPU 纯 CPU 下经典实验约 1.8 min、深度主实验（3 种子）约 12 min、PGAP-Net（3 种子）约 3.5 min、QualityCNN（3 种子）约 3 min、FFT v2 对比约 1.8 min。
 
 ## 6. 与报告章节的对应关系
 

@@ -702,7 +702,9 @@ class PredictPage(QWidget):
         # 不确定性与分布外提示（单一规则来源：core.rules）
         ui = uncertainty_interval(res, qprob)
         self.current_ci = ui
-        self.ci_line.setText(f"近似 90% 区间 [{ui['lo']:.4f}, {ui['hi']:.4f}]  ｜  分量分歧 σ={ui['component_std']:.4f}")
+        cov = ui.get("coverage_measured")
+        cov_txt = f"  ｜  覆盖率实测 {cov * 100:.1f}%（名义 90%）" if cov is not None else ""
+        self.ci_line.setText(f"近似 90% 区间 [{ui['lo']:.4f}, {ui['hi']:.4f}]  ｜  分量分歧 σ={ui['component_std']:.4f}{cov_txt}")
         self.ci_line.setToolTip(ui["note"])
         known_id = self.current_id
         ood = ood_check(res, known_id=known_id, feature_bounds=self.feat_bounds,

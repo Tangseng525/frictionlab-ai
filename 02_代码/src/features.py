@@ -5,9 +5,14 @@ from __future__ import annotations
 from typing import Dict
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
 
 # 特征口径版本：特征列变化时必须递增，推理端据此校验特征表/模型工件一致性
 FEATURE_VERSION = "f96-v5.1"
+# 并行实验分支 v2（仅替换 6 列 FFT 频段口径；主特征集仍为 FEATURE_VERSION）
+FEATURE_VERSION_V2 = "f96-v5.2-fft-norm"
+# 惯性力估计的质量常数：优先取标签/元数据中的 质量kg，缺失时回退到此值
+DEFAULT_MASS_KG = 0.3926
 
 
 def _safe(v: float, default: float = 0.0) -> float:
@@ -15,14 +20,27 @@ def _safe(v: float, default: float = 0.0) -> float:
 
 
 def _rolling_median(x: np.ndarray, win: int) -> np.ndarray:
+    """滑动中位数（与逐步截断窗口口径一致，内部用滑窗视图向量化，仅两端少量点循环）。"""
+    x = np.asarray(x, dtype=np.float64)
     n = len(x)
     win = max(1, min(win, n))
     half = win // 2
+    wlen = 2 * half + 1
     out = np.empty(n, dtype=np.float64)
-    for i in range(n):
-        lo = max(0, i - half)
-        hi = min(n, i + half + 1)
-        out[i] = np.median(x[lo:hi])
+    if wlen > n:
+        for i in range(n):
+            lo = max(0, i - half)
+            hi = min(n, i + half + 1)
+            out[i] = np.median(x[lo:hi])
+        return out
+    # 内部点：窗口长度恒为 2*half+1，与逐点实现完全一致
+    view = sliding_window_view(x, wlen)
+    out[half:n - half] = np.median(view, axis=1)
+    # 两端截断窗口（最多 half 个点）
+    for i in range(half):
+        out[i] = np.median(x[0:i + half + 1])
+    for i in range(n - half, n):
+        out[i] = np.median(x[i - half:n])
     return out
 
 
@@ -82,7 +100,41 @@ def _fft_features(w: np.ndarray, fs: float = 10.0) -> Dict[str, float]:
     }
 
 
-def extract_features(rec: dict) -> Dict[str, float]:
+def _fft_features_v2(w: np.ndarray) -> Dict[str, float]:
+    """v2 频域特征：按重采样后的归一化频率（cycles/sample，Nyquist=0.5）切分频段。
+
+    v1 用固定 1Hz/3Hz 阈值，但 192 点时间归一化重采样在长记录上 Nyquist 远低于 3Hz；
+    v2 以 Nyquist 比例划分低/中/高频（1/3、2/3 Nyquist），保证任意记录时长下三频段都有定义。
+    质心与主频同样以 cycles/sample 归一化频率表示。
+    """
+    n = len(w)
+    x = w - np.mean(w)
+    keys = ("fft_low_ratio", "fft_mid_ratio", "fft_high_ratio", "fft_centroid", "fft_entropy", "fft_dom_freq")
+    if np.allclose(x, 0):
+        return {k: 0.0 for k in keys}
+    spec = np.abs(np.fft.rfft(x)) ** 2
+    freqs = np.fft.rfftfreq(n, d=1.0)          # cycles/sample，范围 [0, 0.5]
+    total = float(np.sum(spec)) + 1e-12
+    f_lo, f_hi = 0.5 / 3.0, 0.5 * 2.0 / 3.0     # 1/3 与 2/3 Nyquist
+    low = float(np.sum(spec[(freqs >= 0) & (freqs < f_lo)])) / total
+    mid = float(np.sum(spec[(freqs >= f_lo) & (freqs < f_hi)])) / total
+    high = float(np.sum(spec[freqs >= f_hi])) / total
+    centroid = float(np.sum(freqs * spec) / total)
+    p = spec / total
+    p = p[p > 1e-12]
+    entropy = float(-np.sum(p * np.log(p)) / np.log(len(spec) + 1e-12))
+    dom = float(freqs[int(np.argmax(spec[1:]) + 1)]) if len(spec) > 1 else 0.0
+    return {
+        "fft_low_ratio": low,
+        "fft_mid_ratio": mid,
+        "fft_high_ratio": high,
+        "fft_centroid": centroid,
+        "fft_entropy": entropy,
+        "fft_dom_freq": dom,
+    }
+
+
+def extract_features(rec: dict, fft_version: str = "v1") -> Dict[str, float]:
     """输入原始序列字典与预处理元数据，输出特征字典。
 
     rec 需包含: raw(F,ax,ay,az,gx,gy,gz,T,t), y(signed baseline-subtracted force),
@@ -201,7 +253,10 @@ def extract_features(rec: dict) -> Dict[str, float]:
     f["w_energy"] = float(np.mean(wf ** 2))
     f["w_peak_pos"] = float(np.argmax(wf) / max(len(wf) - 1, 1))
     f["w_frac_active"] = float(np.mean(wf > 0.1 * max(float(np.max(wf)), 1e-9)))
-    f.update(_fft_features(wf, fs=float(rec.get("fs_eff", 10.0))))
+    if fft_version == "v2":
+        f.update(_fft_features_v2(wf))
+    else:
+        f.update(_fft_features(wf, fs=float(rec.get("fs_eff", 10.0))))
 
     # ---- 惯性通道 ----
     a_corrs = []
@@ -228,7 +283,13 @@ def extract_features(rec: dict) -> Dict[str, float]:
             a_corrs.append(0.0)
     f["acc_corr_max"] = float(max(a_corrs))
     f["acc_rms_max"] = float(max(f["acc_ax_rms"], f["acc_ay_rms"], f["acc_az_rms"]))
-    m_mass = 0.3926
+    # 质量常数优先取标签/元数据（process_one 写入 rec["mass_kg"]），缺失或非法时回退 0.3926 kg
+    try:
+        m_mass = float(rec.get("mass_kg", DEFAULT_MASS_KG))
+    except (TypeError, ValueError):
+        m_mass = DEFAULT_MASS_KG
+    if not np.isfinite(m_mass) or m_mass <= 0:
+        m_mass = DEFAULT_MASS_KG
     f["inertia_force_est"] = float(m_mass * f["acc_rms_max"])
     for key in ("gx", "gy", "gz"):
         v = raw[key]
@@ -265,3 +326,8 @@ def extract_features(rec: dict) -> Dict[str, float]:
         for name in ("temp_mean", "temp_start", "temp_end", "temp_drift", "temp_std", "temp_slope"):
             f[name] = 0.0
     return {k: _safe(v) for k, v in f.items()}
+
+
+def extract_features_v2(rec: dict) -> Dict[str, float]:
+    """并行实验分支：仅 FFT 频段改用归一化频率口径，其余 90 维与主特征完全一致。"""
+    return extract_features(rec, fft_version="v2")

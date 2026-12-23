@@ -52,11 +52,58 @@ def load_ensemble_weights(path: Optional[Path] = None) -> Dict[str, float]:
             pass
     return dict(DEFAULT_ENSEMBLE_WEIGHTS)
 
-# 最优集成模型在 5 折分组 CV 的 OOF 残差尺度（由 outputs/predictions/oof_best_regression.csv 计算得到）
+# 最优集成模型在 5 折分组 CV 的 OOF 残差尺度（常量回退值；优先读取 interpret.py 生成的校准 JSON）
 OOF_RMSE_ALL = 0.04273
 OOF_RMSE_USABLE = 0.03942   # 质量可用子集（162 条）
 OOF_RMSE_REVIEW = 0.05005   # 需复核子集（65 条）
 OOF_N_ALL, OOF_N_USABLE, OOF_N_REVIEW = 227, 162, 65
+
+
+def _default_uncertainty_calibration() -> Dict:
+    return {
+        "rmse_all": OOF_RMSE_ALL, "rmse_usable": OOF_RMSE_USABLE, "rmse_review": OOF_RMSE_REVIEW,
+        "n_all": OOF_N_ALL, "n_usable": OOF_N_USABLE, "n_review": OOF_N_REVIEW,
+        "coverage": {}, "source": "constants",
+    }
+
+
+def load_uncertainty_calibration(path: Optional[Path] = None) -> Dict:
+    """读取 E6 输出的区间校准 JSON；缺失/损坏时回退到常量口径。"""
+    if path is None:
+        try:
+            from core.paths import OUT
+            path = OUT / "metrics" / "uncertainty_calibration.json"
+        except Exception:
+            path = None
+    cal = _default_uncertainty_calibration()
+    if path is None:
+        return cal
+    p = Path(path)
+    if not p.exists():
+        return cal
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return cal
+        for key in ("rmse_all", "rmse_usable", "rmse_review"):
+            if key in data:
+                v = float(data[key])
+                if np.isfinite(v) and v > 0:
+                    cal[key] = v
+        for key in ("n_all", "n_usable", "n_review"):
+            if key in data:
+                cal[key] = int(data[key])
+        cov = data.get("coverage")
+        if isinstance(cov, dict):
+            cal["coverage"] = cov
+        cal["source"] = str(p)
+        for key in ("residual_quantiles", "abs_residual_quantiles", "seed", "generated_by", "raw_rmse_all",
+                    "raw_rmse_usable", "raw_rmse_review"):
+            if key in data:
+                cal[key] = data[key]
+        return cal
+    except Exception:
+        return cal
 
 
 def verdict_of(q: float) -> Tuple[str, str]:
@@ -69,16 +116,21 @@ def verdict_of(q: float) -> Tuple[str, str]:
     return "高风险", "danger"
 
 
-def uncertainty_interval(res: Dict, qprob: Optional[float] = None) -> Dict:
+def uncertainty_interval(res: Dict, qprob: Optional[float] = None,
+                         calibration_path: Optional[Path] = None) -> Dict:
     """近似 90% 波动区间（启发式，非严格共形预测）。
 
     sigma_hat^2 = RMSE_oof(q)^2 + 0.5 * Var(Physics-Huber, GBR-Huber, RandomForest)
-    其中 RMSE_oof(q) 在质量可用 / 需复核分组残差之间按风险概率线性插值。
+    其中 RMSE_oof(q) 在质量可用 / 需复核分组残差之间按风险概率线性插值；
+    分组 RMSE 优先读取 outputs/metrics/uncertainty_calibration.json，缺失时回退常量。
     """
     mu = float(res["pred_ensemble"])
     q = float(res.get("quality_prob", 0.0)) if qprob is None else float(qprob)
+    cal = load_uncertainty_calibration(calibration_path)
+    rmse_usable = float(cal["rmse_usable"])
+    rmse_review = float(cal["rmse_review"])
     t = float(np.clip((q - RISK_LOW) / max(RISK_HIGH - RISK_LOW, 1e-9), 0.0, 1.0))
-    base = OOF_RMSE_USABLE + (OOF_RMSE_REVIEW - OOF_RMSE_USABLE) * t
+    base = rmse_usable + (rmse_review - rmse_usable) * t
     comps = [res.get("pred_huber"), res.get("pred_gbr"), res.get("pred_rf")]
     comps = [float(x) for x in comps if x is not None and np.isfinite(x)]
     spread = float(np.std(comps, ddof=1)) if len(comps) > 1 else 0.0
@@ -86,6 +138,11 @@ def uncertainty_interval(res: Dict, qprob: Optional[float] = None) -> Dict:
     z = 1.645
     lo = max(0.0, mu - z * sigma)
     hi = mu + z * sigma
+    cov = cal.get("coverage") if isinstance(cal.get("coverage"), dict) else {}
+    cov_overall = cov.get("overall")
+    note = "近似 90% 波动区间：由分组 OOF 残差与分量模型分歧启发式合成，非严格共形预测。"
+    if cov_overall is not None:
+        note += f" 覆盖率实测 {float(cov_overall) * 100:.1f}%（名义 90%）。"
     return {
         "level": 0.90,
         "mu": mu,
@@ -94,7 +151,9 @@ def uncertainty_interval(res: Dict, qprob: Optional[float] = None) -> Dict:
         "hi": hi,
         "component_std": spread,
         "rmse_used": base,
-        "note": "近似 90% 波动区间：由分组 OOF 残差与分量模型分歧启发式合成，非严格共形预测。",
+        "calibration_source": cal.get("source", "constants"),
+        "coverage_measured": None if cov_overall is None else float(cov_overall),
+        "note": note,
     }
 
 

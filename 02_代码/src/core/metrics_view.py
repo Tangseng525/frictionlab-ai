@@ -273,6 +273,7 @@ def load_metrics_view(out_dir: Path | str | None = None) -> Dict[str, Any]:
     e1_p = out / "metrics" / "e1_all_models.csv"
     e5_p = out / "metrics" / "e5_quality_summary.csv"
     e3_p = out / "metrics" / "e3_attention_ablation.csv"
+    cal_p = out / "metrics" / "uncertainty_calibration.json"
 
     audit = _read_json(audit_p)
     summary = _read_json(summary_p)
@@ -280,6 +281,7 @@ def load_metrics_view(out_dir: Path | str | None = None) -> Dict[str, Any]:
     e1_df = _read_csv(e1_p)
     e5_df = _read_csv(e5_p)
     e3_df = _read_csv(e3_p)
+    cal = _read_json(cal_p)
 
     missing = [str(p.relative_to(out)) for p in (audit_p, summary_p, classic_p, e1_p, e5_p) if not p.exists()]
     if not e3_p.exists():
@@ -364,6 +366,23 @@ def load_metrics_view(out_dir: Path | str | None = None) -> Dict[str, Any]:
                             "rmse": _num(x.get("RMSE")), "r2": _num(x.get("R2")),
                             "bias": _num(x.get("bias"))})
 
+    cov_raw = cal.get("coverage", {}) if isinstance(cal.get("coverage"), dict) else {}
+    uncertainty = {
+        "n_all": _num(cal.get("n_all")), "n_usable": _num(cal.get("n_usable")),
+        "n_review": _num(cal.get("n_review")),
+        "rmse_all": _num(cal.get("rmse_all")), "rmse_usable": _num(cal.get("rmse_usable")),
+        "rmse_review": _num(cal.get("rmse_review")),
+        "coverage_overall": _num(cov_raw.get("overall")),
+        "coverage_usable": _num(cov_raw.get("usable")),
+        "coverage_review": _num(cov_raw.get("review")),
+        "mean_width": _num(cov_raw.get("mean_width")),
+        "nominal": _num(cov_raw.get("nominal"), 0.90),
+        "deviation_pp": _num(cov_raw.get("deviation_pp")),
+        "coverage_conclusion": cal.get("coverage_conclusion") or summary.get("uncertainty_calibration", {}).get("coverage_conclusion"),
+        "coverage_rows": summary.get("interval_coverage", []) or [],
+        "coverage_measured": cal.get("coverage") is not None and bool(cov_raw),
+    }
+
     view = {
         "available": not missing,
         "missing_files": missing,
@@ -378,5 +397,6 @@ def load_metrics_view(out_dir: Path | str | None = None) -> Dict[str, Any]:
         "attention": attention,
         "error_by_quality": err_q,
         "error_by_family": err_fam,
+        "uncertainty": uncertainty,
     }
     return view

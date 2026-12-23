@@ -1,0 +1,33 @@
+{
+  "recommend_switch": false,
+  "decision": "保留主特征集 v1，v2 仅保留为并行实验分支",
+  "criteria": {
+    "reg_R2_gain_min": 0.005,
+    "reg_MAE_gain_min": 0.0005,
+    "quality_RF_AUC_drop_max": 0.005,
+    "quality_LR_F1_drop_max": 0.01
+  },
+  "deltas_v2_minus_v1": {
+    "ensemble_R2": 0.002638541089586499,
+    "ensemble_MAE": -0.0001169713099722601,
+    "rf_quality_ROC_AUC": -0.005742890485842422,
+    "lr_quality_F1_pos": 0.016675382431238117
+  },
+  "reasons": [
+    "回归最优集成未达实质提升（ΔR²=+0.0026, ΔMAE=+0.00012）",
+    "质量指标未同步改善（ΔRF ROC-AUC=-0.0057, ΔLR F1=+0.0167）"
+  ],
+  "explainability": "v2 保留同名 6 个频域特征并把 1Hz/3Hz 绝对阈值改为 Nyquist 比例；语义仍可解释但数值尺度变化，需同步更新报告解释。",
+  "files": [
+    "outputs/metrics/e7_fft_v2_comparison.csv",
+    "outputs/experiments/features_v2.csv",
+    "outputs/experiments/feature_meta_v2.json"
+  ],
+  "seeds": [
+    42,
+    2025,
+    2026
+  ],
+  "n_regression": 227,
+  "n_quality": 229
+}

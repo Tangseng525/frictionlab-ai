@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import random
 import sys
 import time
@@ -41,6 +42,14 @@ for d in (MET, PRED, MODELS, FIG):
     d.mkdir(parents=True, exist_ok=True)
 
 CH_NAMES = ["force", "ax", "ay", "az", "gx", "gy", "gz", "temp"]
+# 深度模型多随机种子（与经典模型保持一致；E1 回归与 E5 质量均输出跨种子均值±标准差）
+SEEDS = [42, 2025, 2026]
+
+
+def _configure_torch() -> None:
+    """CPU 小模型下多线程争用严重，默认单线程更快且结果可复现。"""
+    if not torch.cuda.is_available():
+        torch.set_num_threads(int(os.environ.get("FRICTION_TORCH_THREADS", "1")))
 
 
 def set_seed(seed: int = 42) -> None:
@@ -388,16 +397,13 @@ def build_fold_data(x_raw, fp_raw, ctx_raw, y, q, scaler: Scaler or None, tr_idx
 
 
 def run_main() -> None:
+    _configure_torch()
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print("device:", device)
     arrs, ds = load_tensors()
     x_raw, fp_raw, ctx_raw, y, q, steady, groups = build_arrays(arrs, ds)
     valid = np.isfinite(y)
     idx_valid = np.where(valid)[0]
-    seed = 42
-    bins = pd.qcut(pd.Series(y[idx_valid]), q=4, labels=False, duplicates="drop").astype(int).values
-    sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
-    splits = list(sgkf.split(idx_valid, bins, groups[idx_valid]))
 
     cfg = {"epochs": 110, "patience": 18, "batch_size": 32, "lr": 1e-3, "weight_decay": 1e-4,
            "augment": True, "loss": "smoothl1"}
@@ -406,83 +412,124 @@ def run_main() -> None:
         "BiGRU": lambda: BiGRU(),
         "CNN-BiGRU": lambda: CNNBiGRU(),
     }
-    deep_rows, deep_oof = [], {}
-    for name, factory in model_defs.items():
-        oof = np.full(len(y), np.nan)
-        t0 = time.time()
-        for fold, (tr_loc, te_loc) in enumerate(splits):
-            tr, te = idx_valid[tr_loc], idx_valid[te_loc]
-            # 内层验证：按分组切 15% 用于早停
-            inner = StratifiedGroupKFold(n_splits=6, shuffle=True, random_state=seed + fold)
-            tr_bins = pd.qcut(pd.Series(y[tr]), q=3, labels=False, duplicates="drop").astype(int).values
-            tr_inner, va_inner = next(inner.split(tr, tr_bins, groups[tr]))
-            tr_fit, va_fit = tr[tr_inner], tr[va_inner]
-            data, scaler = build_fold_data(x_raw, fp_raw, ctx_raw, y, q, None, tr_fit)
-            data["steady"] = steady.astype(np.float32)
-            model = factory()
-            model_cfg = dict(cfg)
-            model, hist = train_regression(model, data, tr_fit, va_fit, model_cfg, seed + fold, device)
-            # 用外折训练+内验证? 最终评估只用外折测试；为不泄漏，测试折始终未参与任何选择
-            # 重新用外折全部训练数据训练同样 epoch? 这里保留早停模型（内验证选 epoch）直接预测外折测试
-            pred, _ = predict_regression(model, data, te, device, want_alpha=False)
-            oof[te] = pred
-            mm = reg_metrics(y[te], pred)
-            mm.update({"model": name, "fold": fold, "seed": seed, "n": int(len(te))})
-            deep_rows.append(mm)
-            print(f"  [{name}] fold{fold} MAE={mm['MAE']:.4f} R2={mm['R2']:.3f}")
-        pooled = reg_metrics(y[idx_valid], oof[idx_valid])
-        fit_s = time.time() - t0
-        pooled.update({"model": name, "seed": seed, "fit_time_s": fit_s})
-        deep_oof[name] = {"oof": oof}
-        print(f"[{name}] POOLED MAE={pooled['MAE']:.4f} R2={pooled['R2']:.3f} time={fit_s:.1f}s")
+    deep_rows, by_seed_rows, seed_oof = [], [], {}
+    for seed in SEEDS:
+        bins = pd.qcut(pd.Series(y[idx_valid]), q=4, labels=False, duplicates="drop").astype(int).values
+        sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
+        splits = list(sgkf.split(idx_valid, bins, groups[idx_valid]))
+        fold_arr = np.full(len(y), -1, dtype=int)
+        for fi, (_, te_loc) in enumerate(splits):
+            fold_arr[idx_valid[te_loc]] = fi
+        for name, factory in model_defs.items():
+            oof = np.full(len(y), np.nan)
+            t0 = time.time()
+            for fold, (tr_loc, te_loc) in enumerate(splits):
+                tr, te = idx_valid[tr_loc], idx_valid[te_loc]
+                # 内层验证：按分组切 15% 用于早停
+                inner = StratifiedGroupKFold(n_splits=6, shuffle=True, random_state=seed + fold)
+                tr_bins = pd.qcut(pd.Series(y[tr]), q=3, labels=False, duplicates="drop").astype(int).values
+                tr_inner, va_inner = next(inner.split(tr, tr_bins, groups[tr]))
+                tr_fit, va_fit = tr[tr_inner], tr[va_inner]
+                data, scaler = build_fold_data(x_raw, fp_raw, ctx_raw, y, q, None, tr_fit)
+                data["steady"] = steady.astype(np.float32)
+                model = factory()
+                model_cfg = dict(cfg)
+                model, hist = train_regression(model, data, tr_fit, va_fit, model_cfg, seed + fold, device)
+                # 保留内层验证选出的早停模型（内层训练集=外折训练集 5/6）直接预测外折测试
+                pred, _ = predict_regression(model, data, te, device, want_alpha=False)
+                oof[te] = pred
+                mm = reg_metrics(y[te], pred)
+                mm.update({"model": name, "fold": fold, "seed": seed, "n": int(len(te))})
+                deep_rows.append(mm)
+                print(f"  seed={seed} [{name}] fold{fold} MAE={mm['MAE']:.4f} R2={mm['R2']:.3f}")
+            pooled = reg_metrics(y[idx_valid], oof[idx_valid])
+            fit_s = time.time() - t0
+            pooled.update({"model": name, "seed": seed, "fit_time_s": fit_s})
+            by_seed_rows.append(pooled)
+            seed_oof.setdefault(seed, {})[name] = oof.copy()
+            print(f"seed={seed} [{name}] POOLED MAE={pooled['MAE']:.4f} R2={pooled['R2']:.3f} time={fit_s:.1f}s")
+        # 真实逐样本 OOF（仅 μ 有效的 227 条；每个样本恰在一个外折）
+        oof_df = pd.DataFrame({"id": ds["id"].values[valid], "fold": fold_arr[valid].astype(int),
+                               "y_true": y[valid]})
+        for name in model_defs:
+            oof_df[f"pred_{name}"] = seed_oof[seed][name][valid]
+        oof_df.to_csv(PRED / f"oof_e1_deep_seed{seed}.csv", index=False, encoding="utf-8-sig")
 
     fold_df = pd.DataFrame(deep_rows)
     fold_df.to_csv(MET / "e1_deep_folds.csv", index=False, encoding="utf-8-sig")
-    summary = fold_df.groupby("model").agg(
+    by_seed_df = pd.DataFrame(by_seed_rows)
+    by_seed_df.to_csv(MET / "e1_deep_by_seed.csv", index=False, encoding="utf-8-sig")
+    # 跨种子均值±标准差（与经典模型口径一致）
+    summary = by_seed_df.groupby("model").agg(
         MAE_mean=("MAE", "mean"), MAE_std=("MAE", "std"),
         RMSE_mean=("RMSE", "mean"), RMSE_std=("RMSE", "std"),
         R2_mean=("R2", "mean"), R2_std=("R2", "std"),
         MAPE_mean=("MAPE", "mean"), MAPE_std=("MAPE", "std"),
-        Spearman_mean=("Spearman", "mean"),
+        Spearman_mean=("Spearman", "mean"), Spearman_std=("Spearman", "std"),
     ).reset_index().sort_values("MAE_mean")
     summary.to_csv(MET / "e1_deep_summary.csv", index=False, encoding="utf-8-sig")
 
-    # 保存 OOF 预测与注意力
+    # 兼容旧文件：seed=42 的宽表（229 行，含无效 μ 行；PGAP 稍后追加列）
     out = pd.DataFrame({"id": ds["id"].values, "y_true": y, "quality_label": q, "valid": valid})
-    for name, obj in deep_oof.items():
-        out[f"pred_{name}"] = obj["oof"]
+    for name in model_defs:
+        out[f"pred_{name}"] = seed_oof[42][name]
     out.to_csv(PRED / "oof_deep.csv", index=False, encoding="utf-8-sig")
     print("[done] main deep models")
 
 
 def run_quality_deep() -> None:
-    """深度质量分类器（QualityCNN）5 折对比。"""
+    """深度质量分类器（QualityCNN）5 折 × 3 种子，输出逐样本 OOF 与跨种子汇总。"""
+    _configure_torch()
     device = "cuda" if torch.cuda.is_available() else "cpu"
     arrs, ds = load_tensors()
     x_raw, fp_raw, ctx_raw, y, q, steady, groups = build_arrays(arrs, ds)
-    seed = 42
-    splits = list(StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed).split(np.arange(len(q)), q, groups))
     cfg = {"epochs": 100, "patience": 15, "batch_size": 32, "lr": 1e-3, "weight_decay": 1e-4, "augment": True}
-    oof_prob = np.full(len(q), np.nan)
-    rows = []
-    for fold, (tr, te) in enumerate(splits):
-        # 内层验证早停
-        inner = StratifiedGroupKFold(n_splits=6, shuffle=True, random_state=seed + fold)
-        tr_inner, va_inner = next(inner.split(tr, q[tr], groups[tr]))
-        data, scaler = build_fold_data(x_raw, fp_raw, ctx_raw, y, q, None, tr[tr_inner])
-        model = QualityCNN()
-        model = train_quality_cnn(model, data, tr[tr_inner], tr[va_inner], cfg, seed + fold, device)
-        prob = predict_quality(model, data, te, device)
-        oof_prob[te] = prob
-        mm = clf_metrics(q[te], prob); mm.update({"model": "QualityCNN(深度)", "fold": fold, "seed": seed})
-        rows.append(mm)
-        print(f"  [QualityCNN] fold{fold} AUC={mm['ROC_AUC']:.3f} F1={mm['F1_pos']:.3f}")
-    pooled = clf_metrics(q, oof_prob); pooled.update({"model": "QualityCNN(深度)", "fold": -1, "seed": seed})
-    rows.append(pooled)
-    df = pd.DataFrame(rows)
+    all_rows, pooled_rows = [], []
+    for seed in SEEDS:
+        splits = list(StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed).split(
+            np.arange(len(q)), q, groups))
+        fold_arr = np.full(len(q), -1, dtype=int)
+        for fi, (_, te) in enumerate(splits):
+            fold_arr[te] = fi
+        oof_prob = np.full(len(q), np.nan)
+        rows = []
+        for fold, (tr, te) in enumerate(splits):
+            # 内层验证早停
+            inner = StratifiedGroupKFold(n_splits=6, shuffle=True, random_state=seed + fold)
+            tr_inner, va_inner = next(inner.split(tr, q[tr], groups[tr]))
+            data, scaler = build_fold_data(x_raw, fp_raw, ctx_raw, y, q, None, tr[tr_inner])
+            model = QualityCNN()
+            model = train_quality_cnn(model, data, tr[tr_inner], tr[va_inner], cfg, seed + fold, device)
+            prob = predict_quality(model, data, te, device)
+            oof_prob[te] = prob
+            mm = clf_metrics(q[te], prob); mm.update({"model": "QualityCNN(深度)", "fold": fold, "seed": seed})
+            rows.append(mm)
+            print(f"  seed={seed} [QualityCNN] fold{fold} AUC={mm['ROC_AUC']:.3f} F1={mm['F1_pos']:.3f}")
+        pooled = clf_metrics(q, oof_prob); pooled.update({"model": "QualityCNN(深度)", "fold": -1, "seed": seed})
+        rows.append(pooled)
+        all_rows.extend(rows)
+        pooled_rows.append(pooled)
+        # 真实逐样本 OOF 概率（229 条，每样本恰在一个验证折）
+        qdf = pd.DataFrame({"id": ds["id"].values, "fold": fold_arr.astype(int), "y_true": q.astype(int),
+                            "prob": oof_prob})
+        qdf.to_csv(PRED / f"oof_e5_qualitycnn_seed{seed}.csv", index=False, encoding="utf-8-sig")
+        if seed == 42:
+            np.save(PRED / "oof_quality_cnn.npy", oof_prob)
+        print(f"seed={seed} [QualityCNN] POOLED",
+              {k: round(float(v), 4) for k, v in pooled.items() if isinstance(v, (int, float))})
+    df = pd.DataFrame(all_rows)
     df.to_csv(MET / "e5_deep_quality.csv", index=False, encoding="utf-8-sig")
-    np.save(PRED / "oof_quality_cnn.npy", oof_prob)
-    print("[QualityCNN] POOLED", {k: round(float(v), 4) for k, v in pooled.items() if isinstance(v, (int, float))})
+    pdf = pd.DataFrame(pooled_rows)
+    q_summary = pdf.groupby("model").agg(
+        Accuracy_mean=("Accuracy", "mean"), Accuracy_std=("Accuracy", "std"),
+        F1_pos_mean=("F1_pos", "mean"), F1_pos_std=("F1_pos", "std"),
+        F1_macro_mean=("F1_macro", "mean"), F1_macro_std=("F1_macro", "std"),
+        Precision_mean=("Precision_pos", "mean"), Precision_std=("Precision_pos", "std"),
+        Recall_mean=("Recall_pos", "mean"), Recall_std=("Recall_pos", "std"),
+        ROC_AUC_mean=("ROC_AUC", "mean"), ROC_AUC_std=("ROC_AUC", "std"),
+        PR_AUC_mean=("PR_AUC", "mean"), PR_AUC_std=("PR_AUC", "std"),
+    ).reset_index()
+    q_summary.to_csv(MET / "e5_deep_quality_summary.csv", index=False, encoding="utf-8-sig")
     print("[done] deep quality")
 
 
