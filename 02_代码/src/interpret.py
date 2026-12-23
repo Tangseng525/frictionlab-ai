@@ -220,6 +220,19 @@ def main() -> None:
         "spearman_act_q25_mu": float(rho),
     }
     json.dump(summary, open(MET / "results_summary.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    # 同步 E3 注意力消融中的学习注意力行为最新 PGAP-Net OOF 指标
+    e3_path = MET / "e3_attention_ablation.csv"
+    pgap_oof_path = MET / "e1_pgap_oof.csv"
+    if e3_path.exists() and pgap_oof_path.exists():
+        e3_df = pd.read_csv(e3_path, encoding="utf-8-sig")
+        pg_row = pd.read_csv(pgap_oof_path, encoding="utf-8-sig").iloc[0]
+        mask = e3_df["attention"].astype(str).str.contains("PGAP", na=False)
+        if mask.any():
+            e3_df.loc[mask, "MAE"] = float(pg_row["MAE"])
+            e3_df.loc[mask, "RMSE"] = float(pg_row["RMSE"])
+            e3_df.loc[mask, "R2"] = float(pg_row["R2"])
+            e3_df.loc[mask, "corr"] = float(pg_row["Spearman"])
+            e3_df.to_csv(e3_path, index=False, encoding="utf-8-sig")
     print(json.dumps({"attention": iou_summary, "best": summary["e1_best_model"], "mae": summary["e1_best_mae"],
                       "r2": summary["e1_best_r2"]}, ensure_ascii=False, indent=2))
     print("[done] interpret")

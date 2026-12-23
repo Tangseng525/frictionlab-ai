@@ -81,7 +81,15 @@ class RailItem(QWidget):
         self._hover = False
         self.setFixedSize(62, 66)
         self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.StrongFocus)
         self.setToolTip(tip)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.clicked.emit(self.index)
+            e.accept()
+        else:
+            super().keyPressEvent(e)
 
     def set_active(self, active: bool):
         self.active = active
@@ -412,8 +420,8 @@ class PredictPage(QWidget):
         left.addLayout(res_row)
 
         self.blurb = label(
-            "从一条多通道 CSV 出发：物理特征集成模型给出可信的摩擦系数读数，质量门评估单次测量可信度，"
-            "PGAP-Net 注意力定位稳态区间，Blender Cycles 影片还原金属滑块在冰面上的滑动过程。",
+            "从一条多通道 CSV 出发（选择样例、导入或直接拖入 CSV）：物理特征集成模型给出可信的摩擦系数读数，"
+            "质量门评估单次测量可信度，PGAP-Net 注意力定位稳态区间，CSV 实时驱动 3D 视口还原滑块在冰面上的直线滑动。",
             13.0, INK2, 400, wrap=True)
         self.blurb.setMaximumWidth(760)
         left.addWidget(self.blurb)
@@ -1514,7 +1522,7 @@ class EdgeResizeFilter(QObject):
         return False
 
 # ============================================================================= 启动与首次引导
-APP_VERSION = "2.1"
+APP_VERSION = "2.2"
 
 
 def _config_file() -> Path:

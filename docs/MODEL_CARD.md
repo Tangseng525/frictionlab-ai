@@ -1,6 +1,6 @@
-# 模型卡（Model Card）— FrictionLab AI v2.1
+# 模型卡（Model Card）— FrictionLab AI v2.2
 
-> 适用版本：`FrictionLab AI 2.1`（提交 `main`，2026-12）  
+> 适用版本：`FrictionLab AI 2.2`（提交 `main`，2026-12）  
 > 适用范围：全国大学生物理实验竞赛「金属与冰的摩擦系数测量」自研装置导出的多通道力传感器 CSV；教学与科研辅助用途。
 
 ## 1. 模型概述
@@ -34,11 +34,12 @@
 | 工况上下文 | 13 | 正压力 N、温度、时长、采样率、基线等上下文变量 |
 | 时序张量 | 8 × 192 | 力、三轴加速度、三轴角速度、温度按稳态窗重采样，用于 PGAP-Net 与深度基线 |
 
-> **已知数据管线问题与冻结模型兼容**：原始表头形如 `YSC-4211-110-085加速度_Z`，旧版表头分类器因判断 `"Y" in c` 将 Z 轴误判为 Y 轴（目标键已占用而忽略），导致 `data/features.csv` 中 `acc_az_*` 与 `gyro_gz_*` 特征恒为 0。新版解析器（`src/io_utils.py`）已修复该问题并支持中英文、带单位、无表头与列序自动判定；为保持与已发布冻结模型的特征分布一致，`src/inference.py` 在模型输入侧仍将 `az/gz` 按缺失处理。**下一版重训将启用完整 Z 轴通道并评估增益**。
+> **Z 轴解析修复与 v2.2 重训**：原始表头形如 `YSC-4211-110-085加速度_Z`，旧版表头分类器因判断 `"Y" in c` 将 Z 轴误判为 Y 轴（目标键已占用而忽略），导致旧特征表中 `acc_az_*` 与 `gyro_gz_*` 恒为 0。新版解析器（`src/io_utils.py`）已修复并支持中英文、带单位、无表头与列序自动判定；v2.2 通过 `src/rebuild_features_from_dataset.py` 重建 `features.csv` 与 `windows.npz`（229/229 条样本恢复 Z 轴通道），并全量重训经典 / 物理 / 深度 / PGAP-Net / 质量模型与重新导出 5 折 ONNX。重训后主任务集成 MAE 0.0291 → **0.0289**、R² 0.627 → **0.631**，PGAP-Net R² 0.307 → **0.402**、注意力 IoU 0.264 → **0.284**，质量分类 LR F1 0.545 → **0.586**、GradientBoosting AUC **0.758**；推理端 `src/inference.py` 已移除旧的 Z 轴缺失兼容逻辑。
 
 ## 4. 训练与评估协议
 
 - **验证协议**：`StratifiedGroupKFold(n_splits=5, shuffle=True)`，按原始按键 / 记录分组，防止同一波形的重叠窗口跨折泄漏；重复随机种子 **42 / 2025 / 2026**，报告均值 ± 标准差。
+- **质量分类**（`src/models_classic.py`）：LogisticRegression（C=0.1，class_weight=balanced）、GradientBoosting（200 树，lr=0.03，depth=2）、RandomForest / ExtraTrees（500 树）、HistGradientBoosting 与无监督 IsolationForest 对照；v2.2 经超参对比后引入 GradientBoosting 并将 LR 正则 C 由 1.0 调至 0.1。
 - **经典 / 物理模型**（`src/models_classic.py`）：
   - `Physics-Huber`：仅 3 个活跃段分位特征（4 参数），`HuberRegressor(epsilon=1.35, alpha=1e-3)`，OOF MAE 0.0305。
   - `GBR-Huber`：`GradientBoostingRegressor(n_estimators=300, learning_rate=0.03, max_depth=2, subsample=0.9, loss="huber")`。
@@ -51,16 +52,16 @@
 
 | 任务 / 模型 | MAE | R² | 备注 |
 |---|---:|---:|---|
-| 集成（0.6 PH + 0.4 GBR） | **0.0291 ± 0.0007** | **0.627 ± 0.019** | MAPE 32.4%，Spearman 0.765 |
-| 质量可用子集（n=162） | 0.0277 | 0.718 | 质量门筛选后 |
-| 需复核子集（n=65） | 0.0317 | −0.030 | 误差显著更大 |
+| 集成（0.6 PH + 0.4 GBR） | **0.0289 ± 0.0006** | **0.631 ± 0.019** | MAPE 32.3%，Spearman 0.767 |
+| 质量可用子集（n=162） | 0.0277 | 0.717 | 质量门筛选后 |
+| 需复核子集（n=65） | 0.0314 | −0.022 | 误差显著更大 |
 | Physics-Huber（4 参数） | 0.0305 | 0.575 | 仅 3 个活跃段特征 |
 | 物理基线 B0-simple | 0.0512 | 0.015 | 全段均值 |
-| 最优深度基线 CNN-BiGRU | 0.0371 | 0.341 | 小样本下弱于物理特征 |
-| PGAP-Net（学习注意力） | 0.0353 | 0.307 | 注意力 IoU 0.264 |
+| 最优深度基线 CNN-BiGRU | 0.0347 | 0.449 | 小样本下仍弱于物理特征 |
+| PGAP-Net（学习注意力） | 0.0332 | 0.402 | 注意力 IoU 0.284 |
 | Oracle 稳态窗（上界） | 0.0104 | 0.686 | 理想稳态区间 |
 
-质量分类（E5）：LogisticRegression 正类 F1 **0.545**；RandomForest ROC-AUC **0.749**、ExtraTrees **0.745**；无监督 IsolationForest AUC 仅 **0.571**。完整 E1–E6 表格见 [EVALUATION.md](EVALUATION.md)。
+质量分类（E5）：LogisticRegression（C=0.1）正类 F1 **0.586**；GradientBoosting ROC-AUC **0.758**、RandomForest **0.754**；无监督 IsolationForest AUC 仅 **0.575**。完整 E1–E6 表格见 [EVALUATION.md](EVALUATION.md)。
 
 ## 6. 不确定性、阈值与 OOD
 
@@ -74,7 +75,7 @@
 **适用**：课程/科研辅助读数、批量数据初筛、复核优先级排序、实验过程可视化与教学演示。  
 **不适用 / 禁止**：
 - 不作为计量校准、工程安全或竞赛最终评分的唯一依据；
-- 不用于跨装置、跨材料体系的外推结论而未重新验证（留一族外推中速度族 R² 仅 0.007）；
+- 不用于跨装置、跨材料体系的外推结论而未重新验证（留一族外推中速度族 R² 仅 0.065）；
 - 不将 3D 视口与 Blender 参考影片当作真实运动计量（由力累积与惯性微动重建，不含位移编码器 / 高速相机）；
 - 不将质量门当作自动剔除规则（ROC-AUC 0.70–0.75，仅作人工复核前风险提示）。
 
@@ -82,9 +83,9 @@
 
 1. 样本仅 229 条、实验族不均，Ra / 转速等元数据缺失；计划补测多金属与更密集温度 / 速度 / 压强 / 粗糙度工况。
 2. μ 标签由规则管线生成，存在 0.02–0.04 标签噪声下界；计划引入冰摩擦物理本构（Arrhenius、犁沟项、Stribeck、压力熔化）。
-3. 注意力 IoU 0.264，稳态定位是精度瓶颈；计划多尺度窗口候选 + 排序学习，并探索 IcesAEs / PUTany / ML-Tribo 迁移。
+3. 注意力 IoU 0.284，稳态定位仍是精度瓶颈；计划多尺度窗口候选 + 排序学习，并探索 IcesAEs / PUTany / ML-Tribo 迁移。
 4. 质量分类 AUC 0.70–0.75；计划多标签缺陷分类、共形预测与主动学习。
-5. Z 轴特征因历史解析问题在冻结模型中未启用；下一版重训启用 `az/gz` 并对比增益。
+5. Z 轴特征已修复解析并在 v2.2 重训中启用：集成 MAE 0.0291 → 0.0289、R² 0.627 → 0.631，PGAP-Net R² 0.307 → 0.402、注意力 IoU 0.264 → 0.284；质量分类同步优化（LR C=0.1、加入 GBDT）。
 6. 3D 为名义重建；计划加装位移编码器或视觉标定，接入 ESP32 实时采集与自动配重识别。
 
 ## 9. 复现与版本
@@ -92,7 +93,7 @@
 ```bash
 cd 02_代码
 pip install -r requirements-dev.txt
-python src/data_build.py
+python src/rebuild_features_from_dataset.py   # 如需从 raw CSV 重建特征与窗口
 python src/models_classic.py
 python src/deep_models.py --stage main
 python src/pgap_net.py

@@ -38,6 +38,7 @@ if "--personal" in sys.argv and TEAM["personal"]:
 YH = "Microsoft YaHei"
 NUM = "Bahnschrift"
 MONO = "Consolas"
+FONT_SCALE = 1.14  # 全文字号统一放大，保证投影可读性（代码块等宽字体保持原尺寸）
 
 INK = RGBColor(0x0B, 0x1B, 0x2B)
 NAVY = RGBColor(0x12, 0x30, 0x4C)
@@ -81,6 +82,8 @@ BLANK = prs.slide_layouts[6]
 # ----------------------------------------------------------------------------- 基础工具
 def _set_font(run, name: str, size: float, bold: bool = False, color: RGBColor = INK,
               italic: bool = False) -> None:
+    if name != MONO:
+        size = round(size * FONT_SCALE, 1)
     run.font.size = Pt(size)
     run.font.bold = bold
     run.font.italic = italic
@@ -246,7 +249,7 @@ def implication(slide, text: str, dark: bool = False):
     rect(slide, ML + 0.14, BAND_Y + 0.13, 0.055, BAND_H - 0.26, fill=TEAL if not dark else CYAN_LIGHT)
     tb(slide, ML + 0.30, BAND_Y, 0.60, BAND_H, "结论", size=12.0, bold=True,
        color=TEAL if not dark else CYAN_LIGHT, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.0)
-    tb(slide, ML + 0.93, BAND_Y, CW - 1.18, BAND_H, text, size=14.2, bold=True,
+    tb(slide, ML + 0.93, BAND_Y, CW - 1.18, BAND_H, text, size=12.7, bold=True,
        color=INK if not dark else D_TEXT, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.08)
 
 
@@ -363,14 +366,14 @@ tb(s, 0.92, 6.25, 6.2, 0.28, "课程：人工智能导论（理工） ｜ 2026 �
 # 右下角玻璃数据条
 rect(s, 9.30, 6.42, 3.32, 0.58, fill=RGBColor(0x07, 0x1A, 0x2B), line=RGBColor(0x3C, 0x6E, 0x8C), radius=0.14,
      fill_opacity=0.72, line_opacity=0.6)
-tb(s, 9.48, 6.42, 3.0, 0.58, "MAE 0.0291  ·  R² 0.627  ·  229 条波形", size=10.5, bold=True,
+tb(s, 9.48, 6.42, 3.0, 0.58, "MAE 0.0289  ·  R² 0.631  ·  229 条波形", size=10.5, bold=True,
    color=RGBColor(0xB8, 0xE6, 0xF5), font=NUM, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.0)
 rect(s, 0, 0, SW, 0.055, fill=CYAN)
 
 # ============================================================================= S2 场景与问题
 s = prs.slides.add_slide(BLANK)
 add_bg(s, "bg_light.jpg")
-header(s, "01  研究场景与问题", "一次摩擦实验得到 CSV 后，读数、复核与整理仍主要依赖人工", 2)
+header(s, "01  研究场景与问题", "一次摩擦实验得到 CSV 后，读数与复核仍依赖人工", 2)
 label_line(s, ML, 1.58, 5.6, "研究者的实际工作流程")
 steps = [
     ("01", "基线处理", "判断静息基线，去除启动/停止瞬间与尖峰"),
@@ -397,7 +400,7 @@ tb(s, ML + 0.32, 5.56, 5.30, 0.62,
 
 label_line(s, 6.95, 1.58, 5.6, "来自本项目的实际数据证据")
 cards = [
-    ("原始数据 → 独立波形", "408 → 229", "含 164 条完全重复副本（SHA256 去重）", NAVY),
+    ("原始数据 → 独立波形", "408 → 229", "含 164 条完全重复副本", NAVY),
     ("标签口径一致性", "r = 0.661", "v2 与 APP 重合 166 条 · MAE 0.042", TEAL),
     ("需人工复核占比", "29.3%", "67 / 229 条 · 质量弱监督正类", AMBER),
     ("标签版本差异", "≈ 0.02–0.04", "v2 / APP / v5 三版规则的 μ 噪声", STEEL),
@@ -409,21 +412,21 @@ for i, (lab, val, note, col) in enumerate(cards):
 rect(s, 6.95, 5.10, 5.66, 1.12, fill=NAVY, radius=0.12)
 tb(s, 7.15, 5.22, 3.0, 0.24, "核心问题", size=11.0, bold=True, color=CYAN_LIGHT, line_spacing=1.0)
 tb(s, 7.15, 5.47, 5.28, 0.68,
-   "如何把一条 CSV 直接转化为「可信读数 + 质量结论 + 过程解释 + 可汇总结果」，减少人工复核与整理成本？",
-   size=13.8, bold=True, color=WHITE, line_spacing=1.22)
+   "如何把一条 CSV 转化为「可信读数 + 质量结论 + 过程解释 + 可汇总结果」，减少人工复核？",
+   size=12.8, bold=True, color=WHITE, line_spacing=1.20)
 implication(s, "本文目标不是只做一个回归模型，而是围绕摩擦实验研究流程，把读数、质量控制与过程检查做成可用的工具。")
 
 # ============================================================================= S3 方案总览
 s = prs.slides.add_slide(BLANK)
 add_bg(s, "bg_light.jpg")
-header(s, "02  方案总览", "一条 CSV 转化为四类研究可用结果，覆盖从读数到归档的完整环节", 3)
+header(s, "02  方案总览", "一条 CSV 转化为四类研究可用结果，覆盖读数到归档", 3)
 rect(s, ML, 1.58, CW, 0.56, fill=NAVY, radius=0.10)
 pill(s, ML + 0.16, 1.70, 0.86, 0.32, "INPUT", RGBColor(0x1F, 0x5E, 0x7C), CYAN_LIGHT, size=9.6)
 tb(s, ML + 1.16, 1.58, CW - 1.35, 0.56,
-   "多通道力传感器 CSV：力（N）· 三轴加速度 · 三轴角速度 · 温度（°C）· 时间（s）｜ 支持内置样例或任意同格式上传",
-   size=12.8, bold=True, color=D_TEXT, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.0)
+   "多通道力传感器 CSV：力 · 三轴加速度 · 三轴角速度 · 温度 · 时间 ｜ 支持样例或同格式上传",
+   size=12.2, bold=True, color=D_TEXT, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.0)
 outs = [
-    ("01", "可信的 μ 读数", "集成模型给出 μ，同时展示 Physics-Huber、GBR-Huber、RandomForest 与 PGAP-Net 分量；样例 000：预测 0.0647，标签 0.0648。",
+    ("01", "可信的 μ 读数", "集成模型给出 μ，同时展示 Physics-Huber、GBR-Huber、RandomForest 与 PGAP-Net 分量；样例 000：预测 0.0624，标签 0.0648。",
      "解决 · 读数与结果对照", NAVY),
     ("02", "质量评估与自动诊断", "输出质量风险概率与可用 / 建议复核 / 高风险判定；自动提示采样间隔、尖峰、平台波动、静息段不足与多段牵引。",
      "解决 · 判断这次测量能不能信", TEAL),
@@ -451,10 +454,10 @@ implication(s, "把「读数、可信度、过程查看、批量汇总」整合�
 # ============================================================================= S4 应用演示一（深色）
 s = prs.slides.add_slide(BLANK)
 add_bg(s, "bg_dark.jpg")
-header(s, "03  应用演示（一）", "智能读数：导入一条 CSV，即得可信 μ、质量结论与实时 3D 运动过程", 4, dark=True, title_size=26.0)
+header(s, "03  应用演示（一）", "智能读数：一条 CSV 即得可信 μ、质量结论与 3D 运动过程", 4, dark=True, title_size=26.0)
 shot_h = place_shot(s, "shot_predict.png", ML, 1.60, 7.02, 1600, 44, 1000)
 tb(s, ML, 1.60 + shot_h + 0.10, 7.02, 0.24,
-   "桌面工作台 · 智能读数（样例 000：μ 0.0647，质量可用，CSV 实时 3D 视口）", size=10.2, color=D_MUTED,
+   "桌面工作台 · 智能读数（样例 000：μ 0.0624，风险 38.1% → 建议复核，CSV 实时 3D 视口）", size=10.2, color=D_MUTED,
    align=PP_ALIGN.CENTER, line_spacing=1.0)
 # 右侧：3D 视口特写 + 三条说明
 vx, vy, vw = 7.98, 1.60, 4.63
@@ -462,9 +465,9 @@ vh = place_shot(s, "shot_viewport.png", vx, vy, vw, 502, 26, 264)
 tb(s, vx, vy + vh + 0.08, vw, 0.24, "Blender Cycles 实时 3D 视口 · 位姿 / 轨迹 / 倒影随 CSV 更新",
    size=10.0, color=D_MUTED, align=PP_ALIGN.CENTER, line_spacing=1.0)
 rows = [
-    ("读数", "集成 μ = 0.0647（标签 0.0648），4 个分量模型与误差对照", CYAN_LIGHT),
-    ("质量", "风险概率 25.4% → 可用；自动诊断给出具体复核建议", GREEN_LIGHT),
-    ("交互", "点击视口播放 / 暂停，拖动进度条回看任意时间点", AMBER_LIGHT),
+    ("读数", "集成 μ = 0.0624（标签 0.0648），4 个分量模型与误差对照", CYAN_LIGHT),
+    ("质量", "风险概率 38.1% → 建议复核；自动诊断给出具体复核建议", GREEN_LIGHT),
+    ("交互", "点击或空格播放/暂停，拖动进度条回看", AMBER_LIGHT),
 ]
 ry = vy + vh + 0.40
 for lab, txt, col in rows:
@@ -510,15 +513,15 @@ tb(s, ML + 0.18, 2.14, 1.95, 0.34, "多通道 CSV", size=17.5, bold=True, color=
 tb(s, ML + 0.18, 2.58, 1.98, 1.05, "力（N）\n三轴加速度\n三轴角速度\n温度（°C）· 时间（s）",
    size=11.2, color=D_BODY, line_spacing=1.42)
 hline(s, ML + 0.18, 3.78, 1.92, color=RGBColor(0x5B, 0x8C, 0xA8), width=0.6, opacity=0.7)
-tb(s, ML + 0.18, 3.94, 1.92, 0.28, "96 维统计 / 形态 / 频域特征", size=10.8, bold=True, color=CYAN_LIGHT, line_spacing=1.15)
-tb(s, ML + 0.18, 4.30, 1.92, 0.28, "8 × 192 重采样时序张量", size=10.4, color=D_MUTED, line_spacing=1.15)
-tb(s, ML + 0.18, 4.90, 1.95, 0.40, "一条 CSV 同时进入\n三路模型与规则", size=10.4, color=D_TEXT, line_spacing=1.22)
+tb(s, ML + 0.18, 3.94, 1.92, 0.28, "96 维物理特征", size=10.8, bold=True, color=CYAN_LIGHT, line_spacing=1.15)
+tb(s, ML + 0.18, 4.30, 1.92, 0.28, "8×192 重采样张量", size=10.4, color=D_MUTED, line_spacing=1.15)
+tb(s, ML + 0.18, 4.88, 1.95, 0.30, "同时进入三路模型与规则", size=9.8, color=D_TEXT, line_spacing=1.15)
 # 箭头
 tb(s, 3.10, 3.18, 0.30, 0.44, "→", size=24, bold=True, color=CYAN, font=NUM, align=PP_ALIGN.CENTER,
    anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.0)
 # 三路模型
 models = [
-    ("经典 / 物理集成", "Physics-Huber（4 参数）+ GBR-Huber 残差校正，0.6 / 0.4 加权", "MAE 0.0291", TEAL),
+    ("经典 / 物理集成", "Physics-Huber（4 参数）+ GBR-Huber 残差校正（0.6 / 0.4）", "MAE 0.0289", TEAL),
     ("PGAP-Net 稳态注意力", "μ = Σ αₜ·(Fₜ − b) / N（无自由回归参数）+ 质量多任务头", "5 折集成", STEEL),
     ("可解释规则引擎", "采样间隔 / 尖峰 / 平台波动 / 多段牵引 / 静息段不足 → 诊断与阈值", "可追溯", AMBER),
 ]
@@ -528,8 +531,8 @@ for title, desc, tag, col in models:
     rect(s, 3.42, my + 0.16, 0.06, 0.90, fill=col)
     tb(s, 3.62, my + 0.14, 3.2, 0.28, title, size=13.6, bold=True, color=INK, line_spacing=1.0)
     tb(s, 3.62, my + 0.47, 4.02, 0.64, desc, size=10.9, color=BODY, line_spacing=1.22)
-    pill(s, 6.95, my + 0.16, 0.76, 0.26, tag, RGBColor(0xEC, 0xF5, 0xFA) if col != AMBER else AMBER_TINT,
-         col, size=8.6)
+    pill(s, 6.84, my + 0.16, 0.88, 0.26, tag, RGBColor(0xEC, 0xF5, 0xFA) if col != AMBER else AMBER_TINT,
+         col, size=8.2)
     my += 1.36
 # 箭头
 tb(s, 7.96, 3.18, 0.30, 0.44, "→", size=24, bold=True, color=CYAN, font=NUM, align=PP_ALIGN.CENTER,
@@ -562,7 +565,7 @@ add_bg(s, "bg_light.jpg")
 header(s, "06  数据基础", "内容去重与标签审计后，229 条独立波形进入训练与评估", 7)
 label_line(s, ML, 1.58, 6.4, "数据漏斗：从原始文件到特征张量")
 funnel = [
-    (ML, 6.10, "408", "原始 CSV 文件", "含 164 条完全重复副本，按文件名直接统计会高估样本量", NAVY),
+    (ML, 6.10, "408", "原始 CSV 文件", "含 164 条完全重复副本（SHA256 去重）", NAVY),
     (ML + 0.50, 5.10, "229", "SHA256 内容去重后的独立波形", "μ 有效 227 条 · 质量可用 162 / 需复核 67", TEAL),
     (ML + 0.62, 4.86, "96 维", "特征矩阵 + 8×192 张量", "力 58 · 惯性 25 · 上下文 13", STEEL),
 ]
@@ -576,11 +579,11 @@ for i, (fx, fw, big, ft, fnote, col) in enumerate(funnel):
     if i < 2:
         tb(s, ML + 2.80, fy + 0.98, 0.5, 0.26, "▼", size=12, color=TEAL, align=PP_ALIGN.CENTER, line_spacing=1.0)
     fy += 1.24
-rect(s, ML, 5.82, 6.10, 0.44, fill=RGBColor(0xE9, 0xF4, 0xF9), radius=0.08)
-rect(s, ML + 0.14, 5.89, 0.045, 0.30, fill=AMBER)
-tb(s, ML + 0.28, 5.82, 5.72, 0.44,
+rect(s, ML, 5.78, 6.10, 0.50, fill=RGBColor(0xE9, 0xF4, 0xF9), radius=0.08)
+rect(s, ML + 0.14, 5.86, 0.045, 0.34, fill=AMBER)
+tb(s, ML + 0.28, 5.78, 5.72, 0.50,
    "核心发现：v2 与 APP 标签一致性仅 r = 0.661，构成约 0.02–0.04 的标签噪声；统一采用 v5 核心重算标签。",
-   size=11.3, bold=True, color=INK, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.08)
+   size=10.8, bold=True, color=INK, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.08)
 
 rx = 7.32
 label_line(s, rx, 1.58, 5.3, "标签版本审计：三版口径并不一致")
@@ -619,16 +622,16 @@ implication(s, "统一的数据清洗与标签审计，让后续读数精度与�
 # ============================================================================= S8 E1 主结果
 s = prs.slides.add_slide(BLANK)
 add_bg(s, "bg_light.jpg")
-header(s, "07  主任务结果（E1）", "物理特征集成模型 MAE 0.0291，质量可用样本 R² 达到 0.718", 8)
+header(s, "07  主任务结果（E1）", "物理特征集成 MAE 0.0289，可用样本 R² 达到 0.717", 8)
 rect(s, ML, 1.56, 7.52, 4.74, fill=WHITE, line=HAIR, radius=0.13)
 tb(s, ML + 0.24, 1.68, 6.9, 0.26, "14 个模型 MAE 对比（5 折分组交叉验证，误差棒为折间标准差）", size=10.6, bold=True,
    color=MUTED, line_spacing=1.0)
 s.shapes.add_picture(str(ASSET / "e1_models.png"), Inches(ML + 0.18), Inches(1.94), width=Inches(7.16))
 rx = 8.50
 stats = [
-    ("最优集成模型 · MAE", "0.0291", "MAE ± 0.0007 ｜ R² 0.627", TEAL),
-    ("质量可用样本 · R²", "0.718", "MAE 0.0277 ｜ n = 162", STEEL),
-    ("Physics-Huber · MAE", "0.0305", "R² 0.575 ｜ 仅 4 个参数", CYAN),
+    ("最优集成 · MAE", "0.0289", "±0.0006 ｜ R² 0.631", TEAL),
+    ("可用样本 · R²", "0.717", "MAE 0.0277 ｜ n=162", STEEL),
+    ("Physics-Huber", "0.0305", "MAE ｜ R² 0.575", CYAN),
     ("物理基线 B0-simple", "0.0512", "MAE ｜ R² 0.015", AMBER),
 ]
 for i, (lab, val, note, col) in enumerate(stats):
@@ -638,9 +641,9 @@ for i, (lab, val, note, col) in enumerate(stats):
 rect(s, rx, 4.24, 4.11, 2.06, fill=WHITE, line=HAIR, radius=0.12)
 tb(s, rx + 0.20, 4.36, 3.0, 0.24, "关键观察", size=11.0, bold=True, color=TEAL, line_spacing=1.0)
 obs = [
-    "较全段均值基线 MAE 降低 43.2%",
+    "较全段均值基线 MAE 降低 43.5%",
     "3 个物理特征优于 96 维 RandomForest",
-    "端到端深度模型均更弱（最优 0.0371）",
+    "端到端深度基线均弱于集成（最优 0.0347）",
     "质量门筛选后误差进一步下降",
 ]
 oy = 4.68
@@ -657,27 +660,27 @@ header(s, "08  消融实验（E2 + E3）", "力形态特征最有效；稳态区
 label_line(s, ML, 1.58, 5.52, "E2 输入特征组消融（RandomForest，5 折 × 3 种子）")
 add_table(s, ML, 2.02, 5.72, ["输入特征组", "维度", "MAE", "R²"], [
     ["仅力信号特征", "58", "0.0305", "0.546"],
-    ["力 + 惯性", "83", "0.0308", "0.541"],
+    ["力 + 惯性", "83", "0.0307", "0.543"],
     ["力 + 工况上下文", "71", "0.0309", "0.536"],
-    ["全部特征", "96", "0.0313", "0.527"],
+    ["全部特征", "96", "0.0311", "0.533"],
     ["仅工况上下文（参照）", "13", "0.0555", "−0.113"],
 ], [2.3, 0.7, 1.0, 0.95], font_size=12.6, row_h=0.46, header_h=0.42, highlight_rows=(1,), warn_rows=(5,))
 e2_notes = [
-    ("仅 58 维力形态 / 频域特征略优于 96 维全特征：", "小样本下冗余的惯性 / 上下文特征会增加方差"),
-    ("仅工况上下文 R² 为负：", "μ 的信息主要来自力信号形态，而非工况标签"),
-    ("支持 Physics-Huber 设计：", "仅用活跃段 q10 / q25 / q50 三项特征即可取得 0.0305"),
+    ("仅 58 维力特征略优于 96 维全特征：", "小样本下冗余特征会增加方差"),
+    ("仅工况上下文 R² 为负：", "μ 信息主要来自力信号形态"),
+    ("支持 Physics-Huber 设计：", "仅用 3 个活跃段分位特征即可取得 0.0305"),
 ]
 oy = 4.86
 for head, rest in e2_notes:
     rect(s, ML + 0.04, oy + 0.075, 0.07, 0.07, fill=TEAL, shape_kind=MSO_SHAPE.OVAL)
-    paras(s, ML + 0.22, oy - 0.02, 5.48, 0.50, [dict(size=11.6, color=BODY, line_spacing=1.16, runs=[
+    paras(s, ML + 0.22, oy - 0.02, 5.48, 0.44, [dict(size=10.8, color=BODY, line_spacing=1.12, runs=[
         (head, dict(bold=True, color=INK)), (rest, dict())])])
-    oy += 0.44
+    oy += 0.42
 label_line(s, 6.86, 1.58, 5.6, "E3 注意力定位消融（读数公式 μ = Σ αₜ·(Fₜ − b) / N 固定）")
 att = [
-    ("均匀注意力（整段平均）", 0.020, 0.0509, RGBColor(0x9D, 0xB4, 0xC6), "等价于物理基线"),
-    ("PGAP-Net 学习注意力", 0.307, 0.0353, TEAL, "弱监督定位稳态区间"),
-    ("Oracle 稳态窗（上界）", 0.686, 0.0104, AMBER, "理想稳态区间"),
+    ("均匀注意力", 0.020, 0.0509, RGBColor(0x9D, 0xB4, 0xC6), "整段平均 · 等价物理基线"),
+    ("PGAP-Net 注意力", 0.402, 0.0332, TEAL, "弱监督定位稳态区间"),
+    ("Oracle 稳态窗", 0.686, 0.0104, AMBER, "理想稳态区间（上界）"),
 ]
 ay = 2.06
 for name, r2, mae, col, note in att:
@@ -698,8 +701,8 @@ rect(s, 6.86, 4.88, 5.75, 1.42, fill=WHITE, line=HAIR, radius=0.11)
 tb(s, 7.06, 5.00, 5.3, 0.24, "读数的上限由「看哪一段」决定", size=11.2, bold=True, color=TEAL, line_spacing=1.0)
 paras(s, 7.06, 5.30, 5.36, 0.92, [
     dict(size=11.4, color=BODY, line_spacing=1.22, space_after=4, runs=[
-        ("读数公式固定时，仅改变注意力区间：R² ", dict()), ("0.020 → 0.307 → 0.686", dict(bold=True, color=INK)),
-        ("；注意力与 v5 稳态区间平均 IoU 仅 ", dict()), ("0.264", dict(bold=True, color=AMBER)), ("。", dict())]),
+        ("读数公式固定时，仅改变注意力区间：R² ", dict()), ("0.020 → 0.402 → 0.686", dict(bold=True, color=INK)),
+        ("；注意力与 v5 稳态区间平均 IoU 仅 ", dict()), ("0.284", dict(bold=True, color=AMBER)), ("。", dict())]),
     dict(size=11.4, color=BODY, line_spacing=1.22, runs=[
         ("注意力仍不够准，也解释了自动诊断为何重点关注平台波动、多段牵引与尖峰。", dict())]),
 ])
@@ -714,8 +717,8 @@ tb(s, ML + 0.24, 1.70, 6.0, 0.24, "质量分类（5 折分组交叉验证，3 �
    color=MUTED, line_spacing=1.0)
 s.shapes.add_picture(str(ASSET / "e5_quality.png"), Inches(ML + 0.22), Inches(1.98), width=Inches(6.28))
 qs = [
-    ("可用样本 · n = 162", "0.0277", "MAE ｜ R² 0.718", GREEN, RGBColor(0xE7, 0xF6, 0xF0)),
-    ("需复核样本 · n = 65", "0.0317", "MAE ｜ R² −0.030", AMBER, AMBER_TINT),
+    ("可用样本 · n = 162", "0.0277", "MAE ｜ R² 0.717", GREEN, RGBColor(0xE7, 0xF6, 0xF0)),
+    ("需复核样本 · n = 65", "0.0314", "MAE ｜ R² −0.022", AMBER, AMBER_TINT),
 ]
 for i, (lab, val, note, col, bgc) in enumerate(qs):
     x = ML + i * 3.44
@@ -725,9 +728,9 @@ for i, (lab, val, note, col, bgc) in enumerate(qs):
     tb(s, x + 1.32, 5.84, 1.85, 0.38, note, size=10.0, color=BODY, line_spacing=1.0)
 rx = 7.66
 qstats = [
-    ("0.545", "正类 F1 最高", "LogisticRegression", TEAL),
-    ("0.749", "ROC-AUC 最高", "RandomForest / ExtraTrees", NAVY),
-    ("0.571", "无监督 AUC 对照", "IsolationForest（无监督）", AMBER),
+    ("0.586", "正类 F1 最高", "LogisticRegression（C=0.1）", TEAL),
+    ("0.758", "ROC-AUC 最高", "GradientBoosting（RF 0.754）", NAVY),
+    ("0.575", "无监督 AUC 对照", "IsolationForest（无监督）", AMBER),
 ]
 qy = 1.58
 for val, lab, note, col in qstats:
@@ -740,9 +743,9 @@ for val, lab, note, col in qstats:
 rect(s, rx, 3.90, 4.95, 2.38, fill=WHITE, line=HAIR, radius=0.12)
 tb(s, rx + 0.20, 4.02, 3.0, 0.24, "解读与使用边界", size=11.0, bold=True, color=TEAL, line_spacing=1.0)
 qnotes = [
-    "LR 正类 F1 最高 0.545；ET / RF 的 AUC 最高 0.749。",
-    "无监督 IF 的 AUC 仅 0.571：质量弱监督标签不可缺。",
-    "可用样本 MAE 0.0277 / R² 0.718；需复核 R² −0.030。",
+    "LR 正类 F1 最高 0.586；GradientBoosting 的 AUC 最高 0.758。",
+    "无监督 IF 的 AUC 仅 0.575：质量弱监督标签不可缺。",
+    "可用 MAE 0.0277 / R² 0.717；需复核 −0.022",
     "质量门定位为「人工复核前的风险提示」，标准偏严而非自动剔除。",
 ]
 oy = 4.36
@@ -762,24 +765,24 @@ s.shapes.add_picture(str(ASSET / "e6_family.png"), Inches(ML + 0.18), Inches(1.9
 rx = 8.14
 label_line(s, rx, 1.58, 4.5, "留一族外推（E4）")
 extrap = [
-    ("压强×温度 (Y)", 0.862, TEAL),
-    ("速度预实验", 0.763, TEAL),
-    ("速度族", 0.007, AMBER),
+    ("压强×温度 (Y)", 0.860, TEAL),
+    ("速度预实验", 0.747, TEAL),
+    ("速度族", 0.065, AMBER),
 ]
 ey = 1.98
 for name, val, col in extrap:
     tb(s, rx, ey - 0.02, 1.65, 0.26, name, size=10.8, color=INK, line_spacing=1.0)
     rect(s, rx + 1.68, ey + 0.045, 1.58, 0.14, fill=RGBColor(0xE7, 0xEE, 0xF4), radius=0.07)
-    rect(s, rx + 1.68, ey + 0.045, max(0.045, 1.58 * max(val, 0) / 0.862), 0.14, fill=col, radius=0.07)
+    rect(s, rx + 1.68, ey + 0.045, max(0.045, 1.58 * max(val, 0) / 0.860), 0.14, fill=col, radius=0.07)
     tb(s, rx + 3.34, ey - 0.05, 1.10, 0.28, f"{val:.3f}", size=12.6, bold=True, color=col, font=NUM,
        align=PP_ALIGN.RIGHT, line_spacing=1.0)
     ey += 0.38
-tb(s, rx, 3.18, 4.45, 0.42, "随机 KFold vs 分组 KFold：R² 0.539 vs 0.535，重复泄漏受控。", size=10.4, color=MUTED,
+tb(s, rx, 3.18, 4.45, 0.42, "随机 KFold vs 分组 KFold：R² 0.541 vs 0.543，重复泄漏受控。", size=10.4, color=MUTED,
    line_spacing=1.14)
 label_line(s, rx, 3.66, 4.5, "质量分层（E6）")
 qcards = [
-    ("可用 · n=162", "0.718", "R² ｜ MAE 0.0277", GREEN, RGBColor(0xE7, 0xF6, 0xF0)),
-    ("需复核 · n=65", "−0.030", "R² ｜ MAE 0.0317", AMBER, AMBER_TINT),
+    ("可用 · n=162", "0.717", "R² ｜ MAE 0.0277", GREEN, RGBColor(0xE7, 0xF6, 0xF0)),
+    ("需复核 · n=65", "−0.022", "R² ｜ MAE 0.0314", AMBER, AMBER_TINT),
 ]
 for i, (lab, val, note, col, bgc) in enumerate(qcards):
     x = rx + i * 2.32
@@ -790,14 +793,14 @@ for i, (lab, val, note, col, bgc) in enumerate(qcards):
 rect(s, rx, 5.14, 4.49, 1.16, fill=WHITE, line=HAIR, radius=0.11)
 tb(s, rx + 0.18, 5.24, 3.0, 0.24, "误差提示", size=10.8, bold=True, color=AMBER, line_spacing=1.0)
 tb(s, rx + 0.18, 5.50, 4.12, 0.72,
-   "组合 (Z) MAE 0.0486；长程温度（n=2）MAE 0.0798；μ > 0.35 区间存在系统性低估，需补样本与物理约束。",
+   "组合 (Z) MAE 0.0492；长程温度（n=2）MAE 0.0812；μ > 0.35 区间存在系统性低估，需补样本与物理约束。",
    size=10.8, color=BODY, line_spacing=1.20)
 implication(s, "模型对未见实验族的外推能力有限；后续需补充多金属 / 多工况数据，并引入冰摩擦物理约束。")
 
 # ============================================================================= S12 价值对照
 s = prs.slides.add_slide(BLANK)
 add_bg(s, "bg_light.jpg")
-header(s, "11  对摩擦实验研究的实际价值", "把多个零散步骤合并到一个工作台，减少读数后处理与复核成本", 12)
+header(s, "11  对摩擦实验研究的实际价值", "把多个零散步骤合并到一个工作台，减少复核与整理成本", 12)
 heads = [(ML, 1.45, "研究环节"), (2.24, 4.05, "传统做法（规则管线 / 手工）"),
          (6.52, 5.12, "FrictionLab AI 工作台"), (11.80, 0.82, "对应页面")]
 for hx, hw, ht in heads:
@@ -828,18 +831,18 @@ tb(s, ML, 6.06, 1.40, 0.26, "典型操作路径：", size=10.8, bold=True, color
 tb(s, ML + 1.38, 6.06, CW - 1.38, 0.26,
    "智能读数（读数 / 3D 视口 / 诊断） → 批量分析（筛选导出） → 数据总览 → 模型与说明",
    size=10.8, color=MUTED, line_spacing=1.0)
-implication(s, "模型的价值不仅体现在 MAE 0.0291，更体现在把读数、质量、过程与批量归档整合为研究可直接使用的工作流。")
+implication(s, "模型的价值不仅在于 MAE 0.0289，更在于把读数、质量、过程与归档整合为可直接使用的工作流。")
 
 # ============================================================================= S13 结论（深色）
 s = prs.slides.add_slide(BLANK)
 add_bg(s, "bg_dark.jpg")
 header(s, "12  结论", "物理先验给出可信读数，桌面工作台解决研究流程问题", 13, dark=True, title_size=27.0)
 concl = [
-    ("01", "读数精度", "0.0291", "集成模型 MAE ± 0.0007 · R² 0.627；质量可用样本 R² 0.718；优于全段均值基线 0.0512 与最优深度模型 0.0371。",
+    ("01", "读数精度", "0.0289", "集成 MAE ± 0.0006 · R² 0.631 · 可用样本 R² 0.717 · 优于基线 0.0512 与深度基线 0.0347。",
      CYAN_LIGHT),
-    ("02", "质量评估", "0.749", "质量门正类 F1 最高 0.545、ROC-AUC 最高 0.749；可用与需复核样本误差差异明显，适合作为人工复核前的风险提示。",
+    ("02", "质量评估", "0.758", "质量门正类 F1 最高 0.586、ROC-AUC 最高 0.758；可用与需复核样本误差差异明显，适合作为人工复核前的风险提示。",
      GREEN_LIGHT),
-    ("03", "可解释与瓶颈", "0.020→0.686", "均匀 / 学习 / Oracle 稳态窗 R²；注意力 IoU 仅 0.264，稳态区间定位是后续提升精度与诊断可靠性的核心。",
+    ("03", "可解释与瓶颈", "0.020→0.686", "均匀 / 学习 / Oracle 稳态窗 R²；注意力 IoU 仅 0.284，稳态区间定位是后续提升精度与诊断可靠性的核心。",
      AMBER_LIGHT),
     ("04", "桌面工作台", "独立 exe", "后台线程加载与推理 · 近似 90% 区间与 OOD 提示 · CSV 实时 3D 视口 · 批量分析与 JSON/CSV 导出。",
      RGBColor(0x9A, 0xD8, 0xEE)),
@@ -857,7 +860,7 @@ for i, (num, title, metric, body, col) in enumerate(concl):
     tb(s, cx + cw2 - 2.85, cy + 0.12, 2.62, 0.42, metric, size=msize, bold=True, color=col, font=NUM,
        align=PP_ALIGN.RIGHT, line_spacing=1.0)
     tb(s, cx + 0.26, cy + 0.72, cw2 - 0.52, 1.22, body, size=12.4, color=D_BODY, line_spacing=1.30)
-implication(s, "项目形成了从数据审计、物理特征建模、注意力分析到质量门、实时 3D 视口与批量分析的完整闭环，结果可一键复现。", dark=True)
+implication(s, "项目形成从数据审计、物理特征建模、注意力分析到质量门、3D 视口与批量分析的完整闭环，可一键复现。", dark=True)
 
 # ============================================================================= S14 局限与改进
 s = prs.slides.add_slide(BLANK)
@@ -869,20 +872,20 @@ c3x, c3w = 9.90, 2.71
 for hx, hw, ht, hc in ((c1x, c1w, "当前局限", AMBER), (c2x, c2w, "改进措施", TEAL), (c3x, c3w, "预期改进", STEEL)):
     tb(s, hx + 0.02, 1.56, hw, 0.26, ht, size=10.8, bold=True, color=hc, line_spacing=1.0)
 limits = [
-    ("样本 229 条、实验族不均；Ra / 转速等元数据缺失严重",
+    ("样本 229 条、实验族不均\nRa / 转速等元数据缺失严重",
      "补测多金属（304 不锈钢 / 纯铜 / 纯铁 / 铍铜）与更密集温度、速度、压强、粗糙度工况，并同步记录完整元数据",
      "扩大工况覆盖与分组外推能力"),
     ("μ 标签由规则管线生成，三版差异约 0.02–0.04，存在噪声下界",
      "引入冰摩擦物理本构（Arrhenius 温度项、犁沟项、Stribeck 速度关系、压力熔化）作为特征、正则项或先验",
      "降低标签依赖，提高少样本外推可信度"),
-    ("端到端深度模型弱于物理特征；稳态注意力 IoU 仅 0.264",
+    ("端到端深度模型弱于物理特征；稳态注意力 IoU 仅 0.284",
      "多尺度窗口候选 + 排序学习定位稳态；探索 IcesAEs、PUTany、ML-Tribo 等外部数据迁移",
      "提升稳态定位与 μ 读数，逼近 Oracle 上界"),
-    ("质量分类 ROC-AUC 仅 0.70–0.75，尚不足以自动剔除低质量样本",
+    ("质量分类 AUC 0.70–0.75\n尚不足以自动剔除低质量样本",
      "扩展为多标签缺陷分类，融合仪器不确定度；引入共形预测与主动学习",
      "提高质量门可靠性与实验采样效率"),
-    ("3D 运动为名义重建（无位移编码器）；新文件正压力需手输",
-     "加装位移编码器或视觉标定；接入 ESP32 实时采集与自动配重识别",
+    ("3D 为名义重建（无位移编码器）\n新文件正压力需手输",
+     "加装位移编码器或视觉标定；接入 ESP32 实时采集与配重识别",
      "升级为可校准运动测量与装置端实时读数"),
 ]
 ry = 1.94
@@ -917,7 +920,7 @@ tb(s, ML + 1.06, 2.00, 4.9, 0.24, "匿名提交历史 · 不含成员姓名 / �
 deliverables = [
     ("代码与模型", "02_代码/src：数据工程 / 96 维特征 / 经典与深度模型 / PGAP-Net / 桌面工作台 / 测试与打包", TEAL),
     ("数据与结果", "229 条去重波形 · 96 维特征 · 5 折 ONNX 模型 · E1–E6 指标与出版级图表", STEEL),
-    ("报告与 PPT", "LaTeX 源码 + 36 页 PDF 报告 · 16 页汇报 PPT · 桌面截图与 Blender 3D 影帧", CYAN),
+    ("报告与 PPT", "LaTeX 源码 + 37 页 PDF 报告 · 16 页汇报 PPT · 桌面截图与 Blender 3D 影帧", CYAN),
     ("素材与许可", "Blender 影片 · Poly Haven HDRI / ambientCG PBR（CC0）· Inter 字体 · PyQt5 GPL 提示", AMBER),
     ("提交包", "提交/：署名版报告 PDF、LaTeX 源码包、代码压缩包与汇报 PPT（不进入公开仓库）", GREEN),
 ]
@@ -995,13 +998,13 @@ SPEAKER_NOTES = [
     "演示其余页面：批量分析支持最多 30 个 CSV 后台计算与双击复核；数据总览呈现 229 条波形与质量构成；结果可导出 JSON 报告与 CSV。",
     "说明输出从哪来：经典/物理集成负责 μ 主读数，PGAP-Net 负责稳态注意力与质量头，规则引擎负责诊断与阈值；3D 与诊断不冒充模型预测。",
     "数据基础：SHA256 去重把 408 条降到 229 条；三版标签审计后统一采用 v5 核心重算口径；96 维特征由力 58、惯性 25、上下文 13 组成。",
-    "主结果：物理特征集成 MAE 0.0291、R² 0.627，质量可用样本 R² 0.718；优于全段均值基线 0.0512 与最优端到端深度模型 0.0371。",
-    "消融：仅 58 维力特征已优于 96 维全特征；读数公式固定时，仅改变注意力区间 R² 从 0.020 升到 0.307，Oracle 上界 0.686，稳态定位是核心瓶颈。",
-    "质量评估：LogisticRegression 正类 F1 0.545，RandomForest/ExtraTrees AUC 约 0.75，无监督对照仅 0.571；质量门定位为人工复核前的风险提示。",
-    "泛化与误差：随机与分组 KFold 几乎一致，重复泄漏受控；留一族外推中速度族 R² 仅 0.007，误差集中在低质量与高摩擦系数区间。",
+    "主结果：物理特征集成 MAE 0.0289、R² 0.631，质量可用样本 R² 0.717；优于基线 0.0512 与最优深度基线 0.0347。",
+    "消融：仅 58 维力特征已优于 96 维全特征；读数公式固定时，仅改变注意力区间 R² 从 0.020 升到 0.402，Oracle 上界 0.686，稳态定位是核心瓶颈。",
+    "质量评估：LogisticRegression 正类 F1 0.586，GradientBoosting AUC 0.758、RF 0.754，无监督对照仅 0.575；质量门定位为人工复核前的风险提示。",
+    "泛化与误差：随机与分组 KFold 几乎一致，重复泄漏受控；留一族外推中速度族 R² 仅 0.065，误差集中在低质量与高摩擦系数区间。",
     "价值对照：把单次读数、质量判断、过程确认、批量整理与归档五步合并到一个工作台，减少规则脚本切换与人工抄录成本。",
     "结论：物理先验带来可信读数与质量判断，桌面工作台把数据审计、建模、可解释性、3D 视口与批量流程串成可复现闭环。",
-    "局限与改进：样本仅 229 条、标签由规则管线生成、注意力 IoU 仅 0.264、质量门尚不足以自动剔除、3D 为名义位移重建；后续补数据、引入物理本构并升级测量。",
+    "局限与改进：样本仅 229 条、标签由规则管线生成、注意力 IoU 仅 0.284、质量门尚不足以自动剔除、3D 为名义位移重建；后续补数据、引入物理本构并升级测量。",
     "复现与交付：公开仓库为匿名提交历史，包含数据、模型、ONNX、测试与打包脚本；一条命令启动桌面端，按脚本顺序可完整复现报告与 PPT。",
     "结束：感谢聆听，欢迎提问与交流。",
 ]

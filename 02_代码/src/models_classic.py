@@ -16,9 +16,9 @@ from scipy.stats import spearmanr
 from sklearn.base import clone
 from sklearn.compose import TransformedTargetRegressor
 from sklearn.ensemble import (ExtraTreesClassifier, ExtraTreesRegressor,
-                              GradientBoostingRegressor, HistGradientBoostingClassifier,
-                              HistGradientBoostingRegressor, IsolationForest,
-                              RandomForestClassifier, RandomForestRegressor)
+                              GradientBoostingClassifier, GradientBoostingRegressor,
+                              HistGradientBoostingClassifier, HistGradientBoostingRegressor,
+                              IsolationForest, RandomForestClassifier, RandomForestRegressor)
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import HuberRegressor, LogisticRegression, Ridge
 from sklearn.metrics import (accuracy_score, average_precision_score, confusion_matrix,
@@ -130,7 +130,9 @@ def make_reg_models(seed: int) -> Dict[str, Callable[[], object]]:
 def make_clf_models(seed: int, pos_weight: float) -> Dict[str, Callable[[], object]]:
     models = {
         "LogisticRegression": lambda: Pipeline([("sc", StandardScaler()),
-                                                ("m", LogisticRegression(C=1.0, max_iter=2000, class_weight="balanced"))]),
+                                                ("m", LogisticRegression(C=0.1, max_iter=2000, class_weight="balanced"))]),
+        "GradientBoosting": lambda: GradientBoostingClassifier(n_estimators=200, learning_rate=0.03, max_depth=2,
+                                                               subsample=0.9, random_state=seed),
         "RandomForest": lambda: RandomForestClassifier(n_estimators=500, min_samples_leaf=2, max_features="sqrt",
                                                        class_weight="balanced_subsample", random_state=seed, n_jobs=-1),
         "ExtraTrees": lambda: ExtraTreesClassifier(n_estimators=500, min_samples_leaf=2, max_features="sqrt",

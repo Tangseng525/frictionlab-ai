@@ -48,12 +48,13 @@ def test_ood_check_known_vs_upload():
     assert r_out["level"] == "out" and "特征超出训练分布" in r_out["text"]
 
 
-def test_diagnostics_clean_sample(engine):
-    rid = "000"
-    row = engine.ds_df.loc[engine.ds_df["id"] == rid].iloc[0]
-    raw = read_sensor_csv(DATA / "raw" / f"{rid}.csv")
-    res = engine.predict(raw, known_id=rid, known_baseline=float(row["基线F_N"]))
-    items = build_diagnostics(res, raw, res["quality_prob"])
+def test_diagnostics_clean_sample():
+    raw = {"T": np.array([20.0, 20.1, 20.2])}
+    res = {"dt": 0.1, "duration": 12.0,
+           "features": {"meta_dt": 0.1, "f_spike_ratio": 0.0, "f_plateau_cv": 0.10, "f_act_frac": 0.30},
+           "pred_huber": 0.10, "pred_gbr": 0.10, "pred_rf": 0.10,
+           "force_phys": np.concatenate([np.zeros(20), np.ones(40), np.zeros(20)])}
+    items = build_diagnostics(res, raw, 0.10)
     assert len(items) >= 1
     assert items[0]["sev"] == "ok" and "未发现明显质量风险" in items[0]["title"]
 

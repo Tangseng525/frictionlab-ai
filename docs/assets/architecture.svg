@@ -49,7 +49,7 @@
     <rect x="376" y="150" width="6" height="70" rx="3" fill="#22B8D4"/>
     <text x="400" y="168" fill="#FFFFFF" font-size="19" font-weight="700">经典 / 物理集成</text>
     <text x="400" y="198" fill="#C2D6E6" font-size="14">Physics-Huber（4 参数）+ GBR-Huber 残差校正 · 0.6 / 0.4 加权</text>
-    <text x="400" y="222" fill="#7ADDF2" font-size="14" font-weight="700">MAE 0.0291 · R² 0.627 ± 0.019</text>
+    <text x="400" y="222" fill="#7ADDF2" font-size="14" font-weight="700">MAE 0.0289 · R² 0.631 ± 0.019</text>
     <rect x="790" y="148" width="86" height="26" rx="13" fill="#123F58"/>
     <text x="833" y="166" text-anchor="middle" fill="#B8EEFB" font-size="11" font-weight="700">最优读数</text>
 
@@ -57,7 +57,7 @@
     <rect x="376" y="276" width="6" height="70" rx="3" fill="#5ED3EA"/>
     <text x="400" y="294" fill="#FFFFFF" font-size="19" font-weight="700">PGAP-Net 稳态注意力 + 质量多任务头</text>
     <text x="400" y="324" fill="#C2D6E6" font-size="14">μ = Σ αₜ · (Fₜ − b) / N（无自由回归参数）· 5 折集成</text>
-    <text x="400" y="348" fill="#7ADDF2" font-size="14" font-weight="700">R² 0.307（Oracle 上界 0.686）· 注意力 IoU 0.264</text>
+    <text x="400" y="348" fill="#7ADDF2" font-size="14" font-weight="700">R² 0.402（Oracle 上界 0.686）· 注意力 IoU 0.284</text>
     <rect x="790" y="274" width="86" height="26" rx="13" fill="#123F58"/>
     <text x="833" y="292" text-anchor="middle" fill="#B8EEFB" font-size="11" font-weight="700">可解释</text>
 

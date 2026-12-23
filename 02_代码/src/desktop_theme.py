@@ -302,7 +302,15 @@ class WindowButton(QWidget):
         self._hover = False
         self.setFixedSize(34, 34)
         self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.StrongFocus)
         self.setToolTip({"min": "最小化", "max": "最大化 / 还原（双击标题栏亦可）", "close": "关闭"}.get(kind, ""))
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.clicked.emit()
+            e.accept()
+        else:
+            super().keyPressEvent(e)
 
     def enterEvent(self, e):
         self._hover = True
@@ -348,6 +356,10 @@ class WindowButton(QWidget):
         else:
             p.drawLine(QPointF(c.x() - 4.5, c.y() - 4.5), QPointF(c.x() + 4.5, c.y() + 4.5))
             p.drawLine(QPointF(c.x() + 4.5, c.y() - 4.5), QPointF(c.x() - 4.5, c.y() + 4.5))
+        if self.hasFocus():
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(122, 221, 242, 210), 1.4))
+            p.drawEllipse(r)
         p.end()
 
 
@@ -362,7 +374,15 @@ class IconToolButton(QWidget):
         self._hover = False
         self.setFixedSize(size, size)
         self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.StrongFocus)
         self.setToolTip(tip)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.clicked.emit()
+            e.accept()
+        else:
+            super().keyPressEvent(e)
 
     def enterEvent(self, e):
         self._hover = True
@@ -391,7 +411,7 @@ class IconToolButton(QWidget):
         p.setRenderHint(QPainter.Antialiasing, True)
         r = QRectF(1.5, 1.5, self.width() - 3, self.height() - 3)
         p.setBrush(QColor(255, 255, 255, 68 if self._hover else 38))
-        p.setPen(QPen(QColor(255, 255, 255, 110 if self._hover else 62), 1.0))
+        p.setPen(QPen(QColor(122, 221, 242, 220), 1.5) if self.hasFocus() else QPen(QColor(255, 255, 255, 110 if self._hover else 62), 1.0))
         p.drawEllipse(r)
         pen = QPen(QColor(255, 255, 255, 238), 1.7)
         pen.setCapStyle(Qt.RoundCap)

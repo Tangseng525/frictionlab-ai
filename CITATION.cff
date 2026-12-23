@@ -5,7 +5,7 @@ abstract: "A complete multi-task learning and local desktop workbench that turns
 type: software
 authors:
   - name: "FrictionLab AI Project Team"
-version: "2.1.0"
+version: "2.2.0"
 date-released: "2026-12-23"
 license: "GPL-3.0-or-later"
 repository-code: "https://github.com/Tangseng525/frictionlab-ai"

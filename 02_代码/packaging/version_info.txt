@@ -17,12 +17,12 @@ VSVersionInfo(
         [
           StringStruct('CompanyName', 'FrictionLab AI'),
           StringStruct('FileDescription', 'FrictionLab AI 桌面工作台（冰-金属摩擦系数智能预测与 3D 运动重建）'),
-          StringStruct('FileVersion', '2.1.0.0'),
+          StringStruct('FileVersion', '2.2.0.0'),
           StringStruct('InternalName', 'FrictionLabAI'),
           StringStruct('LegalCopyright', 'FrictionLab AI Project · 课程大作业'),
           StringStruct('OriginalFilename', 'FrictionLabAI.exe'),
           StringStruct('ProductName', 'FrictionLab AI'),
-          StringStruct('ProductVersion', '2.1.0'),
+          StringStruct('ProductVersion', '2.2.0'),
           StringStruct('Comments', 'Local desktop app: mu prediction, quality gate, CSV-driven 3D reconstruction')
         ]
       )

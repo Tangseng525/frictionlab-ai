@@ -134,9 +134,9 @@ def build_tables(team: dict):
         "可衡量目标与实测结果对照", "tab:targets", "@{}lccc@{}",
         ["指标", "立项参考目标", "实测结果（5 折分组 CV，均值$\\pm$标准差）", "说明"], [
             ["T1 MAE", "$\\le 0.015$", f"{summ['e1_best_mae']:.4f} $\\pm$ {summ['e1_best_mae_std']:.4f}", "最优集成模型"],
-            ["T1 $R^2$", "$\\ge 0.90$", f"{summ['e1_best_r2']:.3f} $\\pm$ {summ['e1_best_r2_std']:.3f}", "质量可用子集 $R^2=0.718$"],
+            ["T1 $R^2$", "$\\ge 0.90$", f"{summ['e1_best_r2']:.3f} $\\pm$ {summ['e1_best_r2_std']:.3f}", "质量可用子集 $R^2=0.717$"],
             ["T2 正类 F1", "$\\ge 0.70$", f"{e5['F1_pos_mean'].max():.3f}", "逻辑回归最优"],
-            ["T2 ROC-AUC", "$\\ge 0.90$", f"{e5['ROC_AUC_mean'].max():.3f}", "ExtraTrees 最优"],
+            ["T2 ROC-AUC", "$\\ge 0.90$", f"{e5['ROC_AUC_mean'].max():.3f}", "GradientBoosting 最优"],
             ["T3 注意力 IoU", "$\\ge 0.35$", f"{iou['iou'].mean():.3f} $\\pm$ {iou['iou'].std():.3f}", "PGAP-Net 稳态注意力"],
         ], size="\\small")
     mu_stats = audit["mu_stats"]
@@ -199,6 +199,25 @@ def build_tables(team: dict):
             ["Batch / Epoch / 早停", "batch=32，最多 120 epoch，patience=20（监控内层验证 MAE）", "小样本友好"],
             ["随机种子 / 设备", "42（外层 5 折）；PyTorch 2.14.1，CUDA 优先、CPU 回退", "可复现"],
         ], size="\\footnotesize")
+    T["TABLE_TRAINCONFIG"] = table(
+        "主要模型的输入输出、激活、损失、优化器与正则化配置", "tab:trainconfig",
+        "@{}p{1.9cm}p{1.75cm}p{2.25cm}p{2.75cm}p{3.05cm}p{2.15cm}@{}",
+        ["模型", "输入 $\\rightarrow$ 输出", "激活 / 损失", "优化器 / 学习率", "Batch · Epoch · 早停", "正则化 / 其他"], [
+            ["Physics-Huber", "3 维（活跃段 q10/q25/q50）$\\rightarrow \\mu$", "线性 / Huber($\\epsilon=1.35$)",
+             "L-BFGS（拟牛顿，自适应步长）", "全量 batch · max\\_iter=500 · 凸问题无需早停", "$L_2$ $\\alpha=10^{-3}$"],
+            ["GBR-Huber", "96 维 $\\rightarrow \\mu$", "树模型（无激活）/ Huber",
+             "梯度提升 · lr=0.03 · subsample=0.9", "全量 batch · 300 棵树 · 固定轮数", "max\\_depth=2 · subsample=0.9"],
+            ["RF / ExtraTrees", "96 维 $\\rightarrow \\mu$ 或质量概率", "树模型 / MSE 或 Gini",
+             "Bagging（无梯度优化）", "bootstrap · 500 棵树 · 无早停", "min\\_samples\\_leaf=2 · max\\_features=sqrt · 类别平衡权重"],
+            ["LogisticRegression", "96 维 $\\rightarrow$ 质量概率", "Sigmoid / 交叉熵",
+             "L-BFGS · C=1.0", "全量 batch · max\\_iter=2000", "$L_2$ · class\\_weight=balanced"],
+            ["1D-CNN / CNN-BiGRU", "8$\\times$192 + 13 $\\rightarrow \\mu$", "GELU / SmoothL1($\\beta=0.05$)",
+             "AdamW · lr=$10^{-3}$ · wd=$10^{-4}$ · cosine", "batch=32 · 最多 110 epoch · patience=18", "Dropout 0.1--0.2 · BatchNorm · 轻量数据增强"],
+            ["PGAP-Net", "8$\\times$192 + 13 $\\rightarrow \\mu,\\ \\alpha_{1:192},\\ q$", "GELU + Sigmoid / BCE(加权) + 0.5 Dice + 0.2 BCE$_q$",
+             "AdamW · lr=$1.5\\times10^{-3}$ · wd=$10^{-4}$ · cosine · 梯度裁剪 1.0", "batch=32 · 最多 120 epoch · patience=20", "Dropout 0.1/0.2 · GroupNorm · 噪声/通道丢弃增强"],
+            ["集成模型", "Physics-Huber + GBR-Huber $\\rightarrow \\mu$", "无 / 继承分量模型",
+             "加权平均 $0.6/0.4$", "无额外训练", "权重固定，避免在测试集上调参"],
+        ], size="\\scriptsize")
     T["TABLE_EXPERIMENTS"] = table(
         "E1--E6 实验矩阵", "tab:experiments", "@{}cp{2.6cm}p{7.6cm}p{3.0cm}@{}",
         ["编号", "实验组", "对比内容", "目的"], [

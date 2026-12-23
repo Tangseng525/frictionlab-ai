@@ -209,7 +209,7 @@ def make_e1_chart():
                    xerr=df["MAE_std"].fillna(0), error_kw=dict(ecolor="#36556E", elinewidth=1.2, capsize=2.2, alpha=0.65))
     ax.invert_yaxis()
     ax.set_yticks(y)
-    ax.set_yticklabels(df["label"], fontsize=15.2)
+    ax.set_yticklabels(df["label"], fontsize=17.5)
     for lbl in ax.get_yticklabels():
         lbl.set_color(INK)
     labels = ax.get_yticklabels()
@@ -217,12 +217,12 @@ def make_e1_chart():
         labels[0].set_fontweight("bold")
         labels[0].set_color(TEAL)
     for i, v in enumerate(df["MAE_mean"]):
-        ax.text(v + 0.0015, i, f"{v:.4f}", va="center", ha="left", fontsize=12.6,
+        ax.text(v + 0.0015, i, f"{v:.4f}", va="center", ha="left", fontsize=14.6,
                 color=TEAL if i == 0 else INK, fontweight="bold" if i == 0 else "normal", zorder=5)
-    ax.set_xlim(0, 0.063)
+    ax.set_xlim(0, 0.064)
     ax.set_xticks([0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06])
-    ax.set_xticklabels(["0", "0.01", "0.02", "0.03", "0.04", "0.05", "0.06"], fontsize=13)
-    ax.set_xlabel("MAE（越低越好）", fontsize=13.5, labelpad=8)
+    ax.set_xticklabels(["0", "0.01", "0.02", "0.03", "0.04", "0.05", "0.06"], fontsize=15)
+    ax.set_xlabel("MAE（越低越好）", fontsize=15.5, labelpad=8)
     ax.grid(axis="x", color=GRID, linewidth=0.9, zorder=0)
     for side in ("top", "right", "left"):
         ax.spines[side].set_visible(False)
@@ -232,8 +232,8 @@ def make_e1_chart():
               Patch(facecolor=STEEL, label="物理 / 经典模型"),
               Patch(facecolor=AMBER, label="深度时序模型"),
               Patch(facecolor="#B7C4D0", label="物理基线")]
-    ax.legend(handles=legend, loc="upper right", bbox_to_anchor=(1.0, 0.99), frameon=False, fontsize=11.8,
-              handlelength=1.1, borderpad=0.2, labelspacing=0.45)
+    ax.legend(handles=legend, loc="upper right", bbox_to_anchor=(1.0, 0.99), frameon=False, fontsize=13.4,
+              handlelength=1.1, borderpad=0.2, labelspacing=0.4)
     fig.tight_layout(pad=0.4)
     fig.savefig(OUT / "e1_models.png", transparent=True)
     plt.close(fig)
@@ -243,11 +243,16 @@ def make_e1_chart():
 def make_e5_chart():
     _setup_mpl()
     df = pd.read_csv(MET / "e5_quality_summary.csv")
-    order = ["LogisticRegression", "HistGradientBoosting", "ExtraTrees", "RandomForest", "IsolationForest(无监督)"]
+    order = ["LogisticRegression", "GradientBoosting", "HistGradientBoosting", "ExtraTrees", "RandomForest", "IsolationForest(无监督)"]
     df["model"] = pd.Categorical(df["model"], categories=order, ordered=True)
     df = df.sort_values("model").reset_index(drop=True)
-    names = ["LogisticRegression", "HistGBDT", "ExtraTrees", "RandomForest", "IsolationForest*"]
+    short = {"LogisticRegression": "LogisticRegression", "GradientBoosting": "GradientBoosting",
+             "HistGradientBoosting": "HistGBDT", "ExtraTrees": "ExtraTrees",
+             "RandomForest": "RandomForest", "IsolationForest(无监督)": "IsolationForest*"}
+    names = [short.get(m, m) for m in df["model"].astype(str)]
     y = np.arange(len(df))
+    best_auc = int(df["ROC_AUC_mean"].idxmax())
+    best_f1 = int(df["F1_pos_mean"].idxmax())
     fig, ax = plt.subplots(figsize=(9.2, 4.5))
     fig.patch.set_alpha(0)
     ax.set_facecolor("none")
@@ -256,20 +261,20 @@ def make_e5_chart():
     b2 = ax.barh(y + h / 2, df["F1_pos_mean"], height=h, color=AMBER, label="正类 F1", zorder=3)
     ax.invert_yaxis()
     ax.set_yticks(y)
-    ax.set_yticklabels(names, fontsize=14.2)
+    ax.set_yticklabels(names, fontsize=16.6)
     for i in range(len(df)):
         v1, v2 = df.loc[i, "ROC_AUC_mean"], df.loc[i, "F1_pos_mean"]
-        ax.text(v1 + 0.010, i - h / 2, f"{v1:.3f}", va="center", fontsize=12, color=TEAL, fontweight="bold" if i == 3 else "normal")
-        ax.text(v2 + 0.010, i + h / 2, f"{v2:.3f}", va="center", fontsize=12, color="#B56E10", fontweight="bold" if i == 0 else "normal")
-    ax.set_xlim(0, 0.90)
+        ax.text(v1 + 0.010, i - h / 2, f"{v1:.3f}", va="center", fontsize=14.0, color=TEAL, fontweight="bold" if i == best_auc else "normal")
+        ax.text(v2 + 0.010, i + h / 2, f"{v2:.3f}", va="center", fontsize=14.0, color="#B56E10", fontweight="bold" if i == best_f1 else "normal")
+    ax.set_xlim(0, 0.94)
     ax.set_xticks([0, 0.2, 0.4, 0.6, 0.8])
-    ax.set_xticklabels(["0", "0.20", "0.40", "0.60", "0.80"], fontsize=12.5)
+    ax.set_xticklabels(["0", "0.20", "0.40", "0.60", "0.80"], fontsize=14.5)
     ax.grid(axis="x", color=GRID, linewidth=0.9, zorder=0)
     for side in ("top", "right", "left"):
         ax.spines[side].set_visible(False)
     ax.spines["bottom"].set_color("#C9D7E2")
     ax.tick_params(axis="both", length=0, pad=5)
-    ax.legend(loc="lower right", frameon=False, fontsize=12.2, ncol=1, handlelength=1.1)
+    ax.legend(loc="lower right", frameon=False, fontsize=14.2, ncol=1, handlelength=1.1)
     fig.tight_layout(pad=0.35)
     fig.savefig(OUT / "e5_quality.png", transparent=True)
     plt.close(fig)
@@ -289,13 +294,13 @@ def make_e6_chart():
     ax.barh(y, df["MAE"], height=0.6, color=colors, zorder=3)
     ax.invert_yaxis()
     ax.set_yticks(y)
-    ax.set_yticklabels(labels, fontsize=13.6)
+    ax.set_yticklabels(labels, fontsize=15.8)
     for i, v in enumerate(df["MAE"]):
-        ax.text(v + 0.0012, i, f"{v:.4f}", va="center", fontsize=11.8, color=INK,
+        ax.text(v + 0.0012, i, f"{v:.4f}", va="center", fontsize=13.8, color=INK,
                 fontweight="bold" if v >= 0.048 else "normal")
-    ax.set_xlim(0, 0.094)
+    ax.set_xlim(0, 0.098)
     ax.set_xticks([0, 0.02, 0.04, 0.06, 0.08])
-    ax.set_xticklabels(["0", "0.02", "0.04", "0.06", "0.08"], fontsize=12.2)
+    ax.set_xticklabels(["0", "0.02", "0.04", "0.06", "0.08"], fontsize=14.2)
     ax.grid(axis="x", color=GRID, linewidth=0.9, zorder=0)
     for side in ("top", "right", "left"):
         ax.spines[side].set_visible(False)

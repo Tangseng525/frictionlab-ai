@@ -73,7 +73,8 @@ class Motion3DPane(QWidget):
         self.setMaximumHeight(204)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("点击播放/暂停 · 由当前 CSV 的运动学重建实时驱动")
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setToolTip("点击或空格播放/暂停 · ←/→ 微调时间 · 由当前 CSV 的运动学重建实时驱动")
 
         # ---------- Cycles 预渲染素材 ----------
         self.plate = QPixmap(str(BLENDER_DIR / "viewport_plate.jpg"))
@@ -274,6 +275,19 @@ class Motion3DPane(QWidget):
     def leaveEvent(self, e):
         self._pressed = False
         super().leaveEvent(e)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            self.toggle()
+            e.accept()
+        elif e.key() == Qt.Key_Left:
+            self.seek(self.position_frac() - 0.02)
+            e.accept()
+        elif e.key() == Qt.Key_Right:
+            self.seek(self.position_frac() + 0.02)
+            e.accept()
+        else:
+            super().keyPressEvent(e)
 
     # ---------- 工具
     def _at(self, arr: np.ndarray, u: float) -> float:
