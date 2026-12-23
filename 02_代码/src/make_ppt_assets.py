@@ -2,6 +2,8 @@
 """生成新版汇报 PPT 的视觉素材：背景、截图圆角阴影、E1/E5/E6 定制图表。"""
 from __future__ import annotations
 
+import json
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -13,6 +15,11 @@ from PIL import Image, ImageDraw, ImageFilter
 from matplotlib.patches import Patch
 
 ROOT = Path(__file__).resolve().parents[1]
+SRC = Path(__file__).resolve().parent
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+from core.rules import load_ensemble_weights  # noqa: E402
+
 OUT = ROOT / "outputs" / "ppt_assets"
 OUT.mkdir(parents=True, exist_ok=True)
 MET = ROOT / "outputs" / "metrics"
@@ -32,8 +39,12 @@ ICE = "#F4F9FC"
 
 
 def _setup_mpl():
+    from matplotlib import font_manager
+    avail = {f.name for f in font_manager.fontManager.ttflist}
+    chosen = next((n for n in ("Microsoft YaHei", "SimHei", "Noto Sans CJK SC",
+                               "Noto Sans CJK JP", "DejaVu Sans") if n in avail), "DejaVu Sans")
     plt.rcParams.update({
-        "font.family": ["Microsoft YaHei", "SimHei", "DejaVu Sans"],
+        "font.family": [chosen, "DejaVu Sans"],
         "axes.unicode_minus": False,
         "text.color": INK,
         "axes.labelcolor": MUTED,
@@ -155,6 +166,7 @@ def _rounded_shadow(im: Image.Image, radius: int = 34, pad: int = 44, shadow_alp
 
 
 def make_screenshots():
+    manifest: dict = {}
     mapping = {
         "shot_predict.png": "01_智能读数.png",
         "shot_batch.png": "02_批量分析.png",
@@ -165,23 +177,41 @@ def make_screenshots():
         im = Image.open(SHOT / src).convert("RGB")
         im = im.resize((1600, 1000), Image.LANCZOS)
         glow = (60, 200, 235) if out_name == "shot_predict.png" else None
-        _rounded_shadow(im, radius=30, pad=44, shadow_alpha=120 if glow else 95, blur=20, glow=glow).save(
+        pad = 44
+        _rounded_shadow(im, radius=30, pad=pad, shadow_alpha=120 if glow else 95, blur=20, glow=glow).save(
             OUT / out_name, optimize=True)
-    # 3D 视口特写（从新版全屏截图精确裁剪）
-    im = Image.open(SHOT / "01_智能读数.png").convert("RGB")
-    crop = im.crop((1608, 177, 2110, 441))
-    _rounded_shadow(crop, radius=22, pad=26, shadow_alpha=110, blur=14,
+        manifest[out_name] = {"visual_w_px": 1600, "visual_h_px": 1000, "pad_px": pad}
+    # 3D 视口特写：按 06_截图/geometry.json 记录的控件几何比例裁剪（不再写死像素坐标）
+    geo_p = SHOT / "geometry.json"
+    if not geo_p.exists():
+        raise RuntimeError("缺少 06_截图/geometry.json，请先运行 python src/make_screenshots.py")
+    geo = json.loads(geo_p.read_text(encoding="utf-8"))
+    rect = geo["shots"]["01_智能读数.png"]["viewport"]  # [x, y, w, h] 相对窗口归一化比例
+    hd_src = SHOT / "hdpi" / "01_智能读数@2x.png"
+    src_im = hd_src if hd_src.exists() else (SHOT / "01_智能读数.png")
+    im = Image.open(src_im).convert("RGB")
+    W, H = im.size
+    x, y, rw, rh = [float(v) for v in rect]
+    box = (round(x * W), round(y * H), round((x + rw) * W), round((y + rh) * H))
+    crop = im.crop(box)
+    vpad = 26
+    _rounded_shadow(crop, radius=22, pad=vpad, shadow_alpha=110, blur=14,
                     offset=(0, 8), glow=(40, 190, 230)).save(OUT / "shot_viewport.png", optimize=True)
+    manifest["shot_viewport.png"] = {"visual_w_px": crop.width, "visual_h_px": crop.height, "pad_px": vpad,
+                                     "crop_box": list(box), "source": src_im.name}
     # 封面/演示用 Blender 海报小图
     Image.open(BLEND / "poster.jpg").convert("RGB").save(OUT / "film_frame.jpg", quality=92)
-    print("[ppt assets] screenshots done")
+    (OUT / "assets_manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"[ppt assets] screenshots done; viewport crop={crop.size} from {src_im.name}")
 
 
 def make_e1_chart():
     _setup_mpl()
     df = pd.read_csv(MET / "e1_all_models.csv")
+    weights = load_ensemble_weights()
+    w_ph, w_gb = float(weights["physics_huber"]), float(weights["gbr_huber"])
     short = {
-        "集成(Physics-Huber 0.6 + GBR-Huber 0.4)": "集成模型（0.6 PH + 0.4 GBR）",
+        f"集成(Physics-Huber {w_ph:g} + GBR-Huber {w_gb:g})": f"集成模型（{w_ph:g} PH + {w_gb:g} GBR）",
         "HistGradientBoosting": "HistGBDT",
         "PGAP-Net": "PGAP-Net（本文注意力）",
         "物理基线(B0-simple 全段均值)": "物理基线 B0-simple",

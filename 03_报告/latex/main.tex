@@ -35,10 +35,11 @@
   pdftitle={FrictionLab AI：基于多通道力传感时序的冰-金属摩擦系数智能预测与质量评估},
   pdfauthor={FrictionLab AI 项目组}}
 
-\setCJKmainfont{SimSun}
-\setCJKsansfont{Microsoft YaHei}
-\setmonofont{Consolas}
-\setCJKmonofont{SimSun}
+% 字体跨平台回退：Windows 优先使用宋体/雅黑/Consolas，Linux 使用 Noto CJK / DejaVu
+\IfFontExistsTF{SimSun}{\setCJKmainfont{SimSun}}{\setCJKmainfont{Noto Serif CJK SC}}
+\IfFontExistsTF{Microsoft YaHei}{\setCJKsansfont{Microsoft YaHei}}{\setCJKsansfont{Noto Sans CJK SC}}
+\IfFontExistsTF{Consolas}{\setmonofont{Consolas}}{\setmonofont{DejaVu Sans Mono}}
+\IfFontExistsTF{SimSun}{\setCJKmonofont{SimSun}}{\setCJKmonofont{Noto Sans Mono CJK SC}}
 \setlength{\parindent}{2em}
 \linespread{1.32}
 \sloppy
@@ -135,7 +136,7 @@
 \setcounter{page}{1}
 \section*{摘\quad 要}
 \addcontentsline{toc}{section}{摘要}
-针对冰-金属摩擦实验传统规则管线依赖人工阈值、无法判断单次测量是否可信的问题，本文基于自主搭建的冰-金属摩擦系数测量装置导出的 408 个多通道 CSV（YSC 力传感器、三轴加速度、三轴角速度、温度），构建了 FrictionLab AI 智能测量与质量评估系统。首先通过 SHA256 内容去重得到 229 条独立波形，统一采用最新 v5 规则核心重算摩擦系数标签，并以缺陷与不稳定指标构建信号质量弱监督标签（162 条可用、67 条需复核）；随后将整条记录时间归一化重采样为 192 点 $\times$ 8 通道序列，并提取 96 维力形态、频域、惯性、温度与物理先验特征。主任务 $\mu$ 回归采用 5 折分组交叉验证（按“实验族 $\times$ 工况码”分组，3 个随机种子），对比了物理基线、9 个经典/物理模型与 4 个深度时序模型。结果表明：物理先验模型 Physics-Huber 与 GBR-Huber 的集成取得最优结果，MAE $=0.0291\pm0.0007$、$R^2=0.627\pm0.019$，明显优于全段均值物理基线 B0-simple（MAE $=0.0512$、$R^2=0.015$）与全部端到端深度模型（最优 CNN-BiGRU：MAE $=0.0371$、$R^2=0.341$）；在质量门判为可用的 162 条样本上，集成模型 MAE 降至 0.0277、$R^2$ 提升至 0.718。辅助任务质量判别中，逻辑回归取得正类 F1 $=0.545$，ExtraTrees 取得 ROC-AUC $=0.745$；无监督 IsolationForest 的 ROC-AUC 仅 0.571。本文提出的 PGAP-Net 通过稳态区间弱监督学习注意力，将 $\mu$ 的 $R^2$ 从均匀注意力的 0.020 提升至 0.307，并以 Oracle 稳态窗实验（$R^2=0.686$、MAE $=0.0104$）量化了稳态定位瓶颈。最后，基于 PyQt5 实现了可独立打包的本地桌面工作台（液态玻璃界面），集成智能读数（含近似 90\% 波动区间与分布外提示）、质量门、自动诊断、批量分析与数据总览，并按当前 CSV 的运动学实时重建 3D 冰面滑块运动（另附 Blender Cycles 与 CC0 素材制作的参考影片）。全部代码、数据、图表与实验结果在项目仓库中完整开放并支持一键复现。
+针对冰-金属摩擦实验传统规则管线依赖人工阈值、无法判断单次测量是否可信的问题，本文基于自主搭建的冰-金属摩擦系数测量装置导出的 408 个多通道 CSV（YSC 力传感器、三轴加速度、三轴角速度、温度），构建了 FrictionLab AI 智能测量与质量评估系统。首先通过 SHA256 内容去重得到 229 条独立波形，统一采用最新 v5 规则核心重算摩擦系数标签，并以缺陷与不稳定指标构建信号质量弱监督标签（162 条可用、67 条需复核）；随后将整条记录时间归一化重采样为 192 点 $\times$ 8 通道序列，并提取 96 维力形态、频域、惯性、温度与物理先验特征。主任务 $\mu$ 回归采用 5 折分组交叉验证（按“实验族 $\times$ 工况码”分组，3 个随机种子），对比了物理基线、10 个经典/物理模型与 4 个深度时序模型。结果表明：物理先验模型 Physics-Huber 与 GBR-Huber 的集成取得最优结果，MAE $=0.0291\pm0.0007$、$R^2=0.627\pm0.019$，明显优于全段均值物理基线 B0-simple（MAE $=0.0512$、$R^2=0.015$）与全部端到端深度模型（最优端到端 CNN-BiGRU：MAE $=0.0380$、$R^2=0.396$；含物理读数的 PGAP-Net 为 MAE $=0.0335$、$R^2=0.368$）；在质量门判为可用的 162 条样本上，集成模型 MAE 降至 0.0277、$R^2$ 提升至 0.718。辅助任务质量判别中，LogisticRegression 取得正类 F1 $=0.545$，RandomForest 取得 ROC-AUC $=0.749$（ExtraTrees 为 0.745）；无监督 IsolationForest 的 ROC-AUC 仅 0.571；深度 QualityCNN 的 ROC-AUC 为 0.597、正类 F1 为 0.437（3 种子均值）。本文提出的 PGAP-Net 通过稳态区间弱监督学习注意力，将 $\mu$ 的 $R^2$ 从均匀注意力的 0.020 提升至 0.430（3 种子重训后口径），并以 Oracle 稳态窗实验（$R^2=0.686$、MAE $=0.0104$）量化了稳态定位瓶颈。最后，基于 PyQt5 实现了可独立打包的本地桌面工作台（液态玻璃界面），集成智能读数（含近似 90\% 波动区间与分布外提示、可开关注意力曲线与小报告导出）、质量门、自动诊断、批量筛选与子集导出、数据总览，并按当前 CSV 的运动学实时重建 3D 冰面滑块运动（另附 Blender Cycles 与 CC0 素材制作的参考影片）。全部代码、数据、图表与实验结果在项目仓库中完整开放并支持一键复现。
 
 \vspace{0.4em}
 \noindent{\sffamily\bfseries 关键词：}冰-金属摩擦；摩擦系数；力传感器时序；物理引导注意力；多任务学习；信号质量评估；可解释性
@@ -191,16 +192,16 @@ T3（解释） & 注意力与误差分析 & 训练后模型、注意力权重、
 \begin{table}[H]
 \centering
 \caption{可衡量目标与实测结果对照}\label{tab:targets}
-\small
+\footnotesize
 \begin{tabular}{@{}lccc@{}}
 \toprule
 指标 & 立项参考目标 & 实测结果（5 折分组 CV，均值$\pm$标准差） & 说明 \\
 \midrule
 T1 MAE & $\le 0.015$ & 0.0291 $\pm$ 0.0007 & 最优集成模型 \\
 T1 $R^2$ & $\ge 0.90$ & 0.627 $\pm$ 0.019 & 质量可用子集 $R^2=0.718$ \\
-T2 正类 F1 & $\ge 0.70$ & 0.545 & 逻辑回归最优 \\
-T2 ROC-AUC & $\ge 0.90$ & 0.749 & ExtraTrees 最优 \\
-T3 注意力 IoU & $\ge 0.35$ & 0.264 $\pm$ 0.168 & PGAP-Net 稳态注意力 \\
+T2 正类 F1 & $\ge 0.70$ & 0.545 & LogisticRegression 最优（F1） \\
+T2 ROC-AUC & $\ge 0.90$ & 0.749 & RandomForest 最优（ROC-AUC） \\
+T3 注意力 IoU & $\ge 0.35$ & 0.281 $\pm$ 0.167 & PGAP-Net 稳态注意力 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -211,7 +212,7 @@ T3 注意力 IoU & $\ge 0.35$ & 0.264 $\pm$ 0.168 & PGAP-Net 稳态注意力 \\
 \begin{itemize}[leftmargin=2em,itemsep=2pt]
   \item \textbf{数据约束}：原始 408 个 CSV 中 164 个为完全重复副本，且存在同名不同内容文件；三个版本标签口径差异显著，必须进行内容哈希去重与标签版本审计。
   \item \textbf{小样本约束}：去重后仅 229 条独立波形、$\mu$ 有效 227 条，且实验族分布不均（长程温度仅 2 条）；元数据缺失严重（v2-OK 212 条中 Ra 有效 83 条、转速有效 57 条）。因此需采用带物理先验的特征模型、轻量网络与分组交叉验证，避免复杂模型过拟合。
-  \item \textbf{计算与工程约束}：Windows 11 + Python 3.12 + PyTorch 2.14.1（CUDA 可用）+ scikit-learn 1.5.1 + PyQt5 5.15 + OpenCV 4.10 + Blender 5.3（Cycles OptiX GPU）；全部训练可在数分钟内完成，桌面工作台单次推理约 0.8 秒，满足课程演示与复现要求。
+  \item \textbf{计算与工程约束}：Windows 11（原始开发/打包）与 Linux（本版报告与 PPT 重生成）+ Python 3.12 + PyTorch 2.16.0+cpu（CUDA 优先、CPU 回退）+ scikit-learn 1.5.1 + PyQt5 5.15.10 + Blender 5.3（Cycles）；全部训练可在数分钟内完成，桌面工作台单次推理约 0.8 秒，满足课程演示与复现要求。
 \end{itemize}
 综合来看，项目在数据、方法、算力与工程实现上均具备可行性。本文的主要贡献可归纳为四点：(1) 建立可复现的冰摩擦多通道时序数据工程，量化并公开三版标签差异；(2) 发现并验证“活跃段分位物理特征 + 稳健集成”在小样本下优于端到端深度模型；(3) 提出 PGAP-Net，用弱监督稳态注意力与无自由参数的物理读数层实现可解释 $\mu$ 预测，并通过 Oracle 消融定量揭示稳态定位瓶颈；(4) 构建质量门与交互工作台，将预测、可信度评估与可解释性整合为完整系统。
 
@@ -345,14 +346,14 @@ v5 核心重算（本文采用） & 2026-11-17 & 244 / 229 & $\mu$ 有效 242（
 
 \begin{table}[H]
 \centering
-\caption{96 维特征分组与设计依据}\label{tab:features}
+\caption{全量特征分组与设计依据}\label{tab:features}
 \footnotesize
-\begin{tabular}{@{}p{2.5cm}cp{6.3cm}p{4.0cm}@{}}
+\begin{tabular}{@{}p{2.4cm}cp{5.8cm}p{3.6cm}@{}}
 \toprule
 特征组 & 维度 & 代表特征 & 设计依据 \\
 \midrule
 力信号形态与频域 & 58 & \texttt{f\_act\_q10/q25/q50/q75}、f\_mean、f\_iqr、f\_plateau\_mu/cv/pos、f\_spike\_ratio、fft\_low/mid/high\_ratio 等 & 动摩擦平台位于活跃段低分位；频域与尖峰比例反映平稳性 \\
-惯性通道 & 25 & \texttt{acc\_ax/ay/az\_mean/rms/maxabs/corr}、gyro\_\_rms/maxabs、inertia\_force\_est 等 & 惯性修正与匀速判据；量化加速度/角速度异常 \\
+惯性通道 & 25 & \texttt{acc\_ax/ay/az\_mean}、\texttt{rms/maxabs/corr}、gyro\_\_rms/maxabs、inertia\_force\_est 等 & 惯性修正与匀速判据；量化加速度/角速度异常 \\
 工况上下文 & 13 & \texttt{meta\_n/dt/duration}、baseline/noise/snr、chan\_acc/gyro/temp、temp\_mean/start/end/drift/slope/std & 采样条件与温度场解释；缺失用掩码表示 \\
 \bottomrule
 \end{tabular}
@@ -479,7 +480,7 @@ PGAP-Net（Physics-Guided Attention Pooling Network，图~\ref{fig:pgap}）的�
   \mathcal{L} = L_{\text{seg}} + 0.2\cdot L_{\text{BCE,quality}},
   \label{eq:pgap_loss}
 \end{equation}
-训练采用 AdamW（学习率 $1.5\times10^{-3}$、权重衰减 $10^{-4}$、余弦退火、batch 32、最多 120 epoch、早停 patience 20、seed 42），参数量 89,634；推理阶段集成 5 折模型取平均 $\hat{\mu}$、平均注意力与平均质量概率。表~\ref{tab:pgapparams} 汇总了 PGAP-Net 的关键模块与训练参数。
+训练采用 AdamW（学习率 $1.5\times10^{-3}$、权重衰减 $10^{-4}$、余弦退火、batch 32、最多 120 epoch、早停 patience 20），参数量 89,634；按种子 42、2025、2026 各训练 5 折（seed=42 为部署版，5 折 checkpoint 与 ONNX 已同步导出），推理阶段集成 5 折模型取平均 $\hat{\mu}$、平均注意力与平均质量概率。表~\ref{tab:pgapparams} 汇总了 PGAP-Net 的关键模块与训练参数。
 
 \begin{table}[H]
 \centering
@@ -496,7 +497,7 @@ PGAP-Net（Physics-Guided Attention Pooling Network，图~\ref{fig:pgap}）的�
 质量头 & Linear(77$\rightarrow$64) $\rightarrow$ GELU $\rightarrow$ Dropout(0.2) $\rightarrow$ Linear(64$\rightarrow$1) & 与主任务共享编码器 \\
 优化器 / 学习率 & AdamW，lr=$1.5\times10^{-3}$，weight decay=$1\times10^{-4}$，cosine 退火 & 稳定训练 \\
 Batch / Epoch / 早停 & batch=32，最多 120 epoch，patience=20（监控内层验证 MAE） & 小样本友好 \\
-随机种子 / 设备 & 42（外层 5 折）；PyTorch 2.14.1，CUDA 优先、CPU 回退 & 可复现 \\
+随机种子 / 设备 & 42、2025、2026（5 折 $\times$ 3 种子；seed=42 为部署版）；PyTorch 2.16.0+cpu，CUDA 优先、CPU 回退 & 可复现 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -553,14 +554,14 @@ E6 & 可解释与误差分析 & 注意力 IoU、误差按质量/实验族、物�
 4 & RandomForest & 0.0314$\pm$0.0005 & 0.535$\pm$0.009 & 经典/集成 \\
 5 & ExtraTrees & 0.0318$\pm$0.0002 & 0.519$\pm$0.007 & 经典/集成 \\
 6 & HistGradientBoosting & 0.0322$\pm$0.0006 & 0.537$\pm$0.017 & 经典/集成 \\
-7 & SVR & 0.0338$\pm$0.0015 & 0.527$\pm$0.025 & 经典/集成 \\
-8 & PGAP-Net & 0.0353$\pm$0.0055 & 0.307$\pm$0.317 & 深度时序 \\
+7 & PGAP-Net & 0.0335$\pm$0.0007 & 0.368$\pm$0.054 & 深度时序 \\
+8 & SVR & 0.0338$\pm$0.0015 & 0.527$\pm$0.025 & 经典/集成 \\
 9 & KNN & 0.0366$\pm$0.0005 & 0.418$\pm$0.025 & 经典/集成 \\
-10 & CNN-BiGRU & 0.0371$\pm$0.0028 & 0.341$\pm$0.307 & 深度时序 \\
-11 & MLP & 0.0380$\pm$0.0026 & 0.452$\pm$0.088 & 经典/集成 \\
-12 & 1D-CNN & 0.0388$\pm$0.0078 & 0.279$\pm$0.288 & 深度时序 \\
-13 & BiGRU & 0.0391$\pm$0.0047 & 0.318$\pm$0.121 & 深度时序 \\
-14 & Ridge & 0.0409$\pm$0.0016 & 0.393$\pm$0.053 & 经典/集成 \\
+10 & MLP & 0.0380$\pm$0.0026 & 0.452$\pm$0.088 & 经典/集成 \\
+11 & CNN-BiGRU & 0.0380$\pm$0.0013 & 0.396$\pm$0.043 & 深度时序 \\
+12 & BiGRU & 0.0400$\pm$0.0009 & 0.335$\pm$0.015 & 深度时序 \\
+13 & Ridge & 0.0409$\pm$0.0016 & 0.393$\pm$0.053 & 经典/集成 \\
+14 & 1D-CNN & 0.0410$\pm$0.0005 & 0.308$\pm$0.023 & 深度时序 \\
 15 & 物理基线(B0-simple 全段均值) & 0.0512$\pm$0.0000 & 0.015$\pm$0.000 & 经典/集成 \\
 \bottomrule
 \end{tabular}
@@ -581,7 +582,7 @@ E6 & 可解释与误差分析 & 注意力 IoU、误差按质量/实验族、物�
   \label{fig:pred}
 \end{figure}
 
-从深度模型看，CNN-BiGRU 在 4 个深度模型中综合最好（MAE $=0.0371$、$R^2=0.341$），1D-CNN 与 BiGRU 的 MAE 分别为 0.0388 与 0.0391；PGAP-Net 的 MAE $=0.0353$、$R^2=0.307$、Spearman $=0.697$。全部端到端深度模型均弱于物理特征集成模型，主要原因在于：(1) 样本仅 227 条，深度网络容量相对充足而容易欠拟合/过拟合；(2) 目标标签由规则管线选定特定稳态平台计算，端到端网络难以仅凭少量样本学会“选择哪一段平台”。有意思的是，PGAP-Net 的 MAE 在深度模型中具有竞争力（0.0353，优于 1D-CNN/BiGRU/CNN-BiGRU 中的 3 个），且其注意力可直接解释“模型看的是哪一段”，体现了结构归纳偏置的价值。
+从深度模型看（3 种子均值），PGAP-Net 在 4 个深度模型中综合最好（MAE $=0.0335$、$R^2=0.368$、Spearman $=0.702$），端到端模型中最优为 CNN-BiGRU（MAE $=0.0380$、$R^2=0.396$），1D-CNN 与 BiGRU 的 MAE 分别为 0.0410 与 0.0400。全部深度模型均弱于物理特征集成模型，主要原因在于：(1) 样本仅 227 条，深度网络容量相对充足而容易欠拟合/过拟合；(2) 目标标签由规则管线选定特定稳态平台计算，端到端网络难以仅凭少量样本学会“选择哪一段平台”。PGAP-Net 的物理读数层与注意力可直接解释“模型看的是哪一段”，体现了结构归纳偏置的价值。
 
 \paragraph{按质量标签分层.} 进一步按质量标签分层（表~\ref{tab:errquality}、图~\ref{fig:error}）可见：在质量门判为“可用”的 162 条样本上，集成模型的 MAE 降至 0.0277、$R^2$ 提升至 0.718；而在 65 条“需复核”样本上 $R^2$ 为 $-0.030$。这说明模型误差并非均匀分布，而是集中在信号存在波动/尖峰/稀疏等质量问题的样本上——质量门能够有效识别并拦截这些高风险测量，是提升整体可信度的关键。
 
@@ -629,7 +630,7 @@ E6 & 可解释与误差分析 & 注意力 IoU、误差按质量/实验族、物�
 \end{figure}
 
 \subsection{E3 注意力消融与稳态定位瓶颈}
-为验证“稳态定位”对读数的关键作用，本文固定物理读数层（式~\eqref{eq:pgap}），只比较三种注意力来源（表~\ref{tab:e3}）：(1) 均匀注意力（等价于对整段平均，$R^2=0.020$、MAE $=0.0509$）；(2) PGAP-Net 学习得到的注意力（$R^2=0.307$、MAE $=0.0353$）；(3) 以 v5 稳态窗作为 Oracle 上界的理想注意力（$R^2=0.686$、MAE $=0.0104$）。从均匀到学习注意力再到 Oracle，$R^2$ 的显著跃升说明：$\mu$ 预测的瓶颈不在“读数公式”，而在于“选对稳态区间”。当前 PGAP-Net 注意力与 v5 稳态区间的平均 IoU 为 $0.264\pm0.168$，注意力概率质量落在稳态窗内的平均比例为 0.272，注意力加权中心与稳态窗中心的归一化位置偏差均值为 0.087，仍有较大提升空间。
+为验证“稳态定位”对读数的关键作用，本文固定物理读数层（式~\eqref{eq:pgap}），只比较三种注意力来源（表~\ref{tab:e3}）：(1) 均匀注意力（等价于对整段平均，$R^2=0.020$、MAE $=0.0509$）；(2) PGAP-Net 学习得到的注意力（$R^2=0.430$、MAE $=0.0327$）；(3) 以 v5 稳态窗作为 Oracle 上界的理想注意力（$R^2=0.686$、MAE $=0.0104$）。从均匀到学习注意力再到 Oracle，$R^2$ 的显著跃升说明：$\mu$ 预测的瓶颈不在“读数公式”，而在于“选对稳态区间”。当前 PGAP-Net 注意力与 v5 稳态区间的平均 IoU 为 $0.281\pm0.167$，注意力概率质量落在稳态窗内的平均比例为 0.292，注意力加权中心与稳态窗中心的归一化位置偏差均值为 0.124，仍有较大提升空间。注：E3 与注意力指标由 seed=42 的 5 折分组 CV OOF 注意力重算；第三阶段按 3 种子重训后 PGAP 行较旧报告更新，原因见 \texttt{docs/EVALUATION.md}。
 
 \begin{table}[H]
 \centering
@@ -640,7 +641,7 @@ E6 & 可解释与误差分析 & 注意力 IoU、误差按质量/实验族、物�
 注意力方式 & MAE & RMSE & $R^2$ & 相关系数 \\
 \midrule
 均匀注意力(整段平均) & 0.0509 & 0.0701 & 0.020 & 0.586 \\
-PGAP-Net学习注意力 & 0.0353 & 0.0590 & 0.307 & 0.659 \\
+PGAP-Net学习注意力 & 0.0327 & 0.0535 & 0.430 & 0.702 \\
 Oracle稳态窗(v5) & 0.0104 & 0.0397 & 0.686 & 0.879 \\
 \bottomrule
 \end{tabular}
@@ -657,7 +658,7 @@ Oracle稳态窗(v5) & 0.0104 & 0.0397 & 0.686 & 0.879 \\
 \end{figure}
 
 \subsection{E4 评估协议与标签鲁棒性}
-表~\ref{tab:e4protocol} 与图~\ref{fig:protocol} 比较了不同评估协议。随机 KFold 与分组 StratifiedGroupKFold 的 RandomForest 指标非常接近（MAE 0.0313 vs 0.0314，$R^2$ 0.539 vs 0.535），说明在 SHA256 去重与按工况分组之后，数据泄漏在本文数据上并不显著；这也从侧面说明我们的去重与分组流程是必要的——若不去重，164 条重复/近似重复记录进入随机划分将显著抬高精度。留一族外推结果差异很大（表~\ref{tab:e4lofo}）：压强$\times$温度(Y) 与速度预实验的 $R^2$ 分别达到 0.863 与 0.763，而速度族 $R^2$ 仅 0.007（其 $\mu$ 分布范围窄、方差小，MAE 0.0195 并不差），组合(Z) 的 MAE 最大（0.0583）。这表明模型对未见实验族的外推能力仍有限，后续需更多工况与物理约束支持。
+表~\ref{tab:e4protocol} 与图~\ref{fig:protocol} 比较了不同评估协议。随机 KFold 与分组 StratifiedGroupKFold 的 RandomForest 指标非常接近（MAE 0.0313 vs 0.0314，$R^2$ 0.539 vs 0.535），说明在 SHA256 去重与按工况分组之后，数据泄漏在本文数据上并不显著；这也从侧面说明我们的去重与分组流程是必要的——若不去重，164 条重复/近似重复记录进入随机划分将显著抬高精度。留一族外推结果差异很大（表~\ref{tab:e4lofo}）：压强$\times$温度(Y) 与速度预实验的 $R^2$ 分别达到 0.862 与 0.763，而速度族 $R^2$ 仅 0.385（其 $\mu$ 分布范围窄、方差小，MAE 0.0208 并不差），组合(Z) 的 MAE 最大（0.0583）。这表明模型对未见实验族的外推能力仍有限，后续需更多工况与物理约束支持。
 
 \begin{table}[H]
 \centering
@@ -710,16 +711,16 @@ Oracle稳态窗(v5) & 0.0104 & 0.0397 & 0.686 & 0.879 \\
   \label{fig:protocol}
 \end{figure}
 
-标签版本审计进一步表明：v2 与 APP 两版 $\mu$ 在 166 条重合样本上 $r=0.661$、MAE $=0.042$、中位绝对差 $=0.019$。这说明标签本身存在不可忽略的口径不确定性：即使模型完美拟合 v5 标签，其与另一套合理规则之间的差异也在 0.02--0.04 量级，构成本文 MAE 约 0.029 的标签噪声下界。因此，本文不把“追求更高 $R^2$”作为唯一目标，而是同时强调标签审计、分组评估与误差分析。
+标签版本审计进一步表明：v2 与 APP 两版 $\mu$ 在 166 条重合样本上 $r=0.661$、MAE $=0.042$、中位绝对差 $=0.019$。这说明标签本身存在不可忽略的口径不确定性：即使模型完美拟合 v5 标签，其与另一套合理规则之间的差异也在 0.02--0.04 量级，构成本文 MAE 约 0.0291 的标签噪声下界。因此，本文不把“追求更高 $R^2$”作为唯一目标，而是同时强调标签审计、分组评估与误差分析。
 
 \subsection{E5 信号质量判别}
-表~\ref{tab:e5}、图~\ref{fig:quality} 与图~\ref{fig:cm} 展示了质量分类结果。逻辑回归取得了最高的正类 F1（0.545）与 PR-AUC（0.514）并兼顾召回率（0.602）；ExtraTrees 与 RandomForest 的 ROC-AUC 分别为 0.745 与 0.749，但默认阈值下正类召回率仅 0.413 与 0.358，说明其排序能力尚可而默认阈值偏保守；无监督 IsolationForest 的 ROC-AUC 仅 0.571、正类 F1 为 0.393，明显弱于有监督模型；深度 QualityCNN 的 ROC-AUC 为 0.646、正类 F1 为 0.476，同样受小样本限制。总体而言，质量分类 AUC 约 0.70--0.75 表明基于原始波形/特征的质量预警是可行的，但距离稳定可靠的自动拦截仍有差距，适合作为“风险提示 + 人工复核”而非完全自动剔除。
+表~\ref{tab:e5}、图~\ref{fig:quality} 与图~\ref{fig:cm} 展示了质量分类结果。LogisticRegression 取得了最高的正类 F1（0.545，召回率 0.602）；RandomForest 的 PR-AUC 最高（0.564）；ExtraTrees 与 RandomForest 的 ROC-AUC 分别为 0.745 与 0.749，但默认阈值下正类召回率仅 0.413 与 0.358，说明其排序能力尚可而默认阈值偏保守；无监督 IsolationForest 的 ROC-AUC 仅 0.571、正类 F1 为 0.393，明显弱于有监督模型；深度 QualityCNN 的 ROC-AUC 为 0.597、正类 F1 为 0.437（3 种子均值），同样受小样本限制。总体而言，质量分类 AUC 约 0.70--0.75 表明基于原始波形/特征的质量预警是可行的，但距离稳定可靠的自动拦截仍有差距，适合作为“风险提示 + 人工复核”而非完全自动剔除。
 
 \begin{table}[H]
 \centering
-\caption{E5 信号质量分类结果（5 折分组 CV；深度为 5 折 OOF）}\label{tab:e5}
-\small
-\begin{tabular}{@{}lccccc@{}}
+\caption{E5 信号质量分类结果（5 折分组 CV；深度 QualityCNN 为 3 种子均值$\pm$标准差）}\label{tab:e5}
+\footnotesize
+\begin{tabular}{@{}p{4.6cm}ccccc@{}}
 \toprule
 模型 & Accuracy & F1$_{\text{pos}}$ & F1$_{\text{macro}}$ & ROC-AUC & PR-AUC \\
 \midrule
@@ -728,7 +729,7 @@ HistGradientBoosting & 0.713 & 0.497 & 0.648 & 0.734 & 0.520 \\
 ExtraTrees & 0.721 & 0.463 & 0.637 & 0.745 & 0.543 \\
 RandomForest & 0.732 & 0.439 & 0.632 & 0.749 & 0.564 \\
 IsolationForest(无监督) & 0.645 & 0.393 & 0.571 & 0.571 & 0.332 \\
-QualityCNN（深度） & 0.624 & 0.476 & 0.592 & 0.646 & 0.375 \\
+QualityCNN（3 种子） & 0.606$\pm$0.055 & 0.437$\pm$0.019 & 0.564$\pm$0.028 & 0.597$\pm$0.033 & 0.385$\pm$0.026 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -758,7 +759,7 @@ QualityCNN（深度） & 0.624 & 0.476 & 0.592 & 0.646 & 0.375 \\
   \label{fig:physics}
 \end{figure}
 
-按实验族误差（表~\ref{tab:errfamily}、图~\ref{fig:error} 右）显示：速度预实验、压强$\times$温度(W)、压强$\times$温度(Y) 等族的 MAE 约 0.022--0.024，预测较稳；在常规实验族中组合(Z) 的 MAE 最大（0.0486，平均偏低估 $-0.028$），粗糙度重复与粗糙度$\times$温度 MAE 约 0.032--0.036；长程温度仅 2 条、MAE 为 0.0798，其物理场景与常规短时测量不同，单独讨论。图~\ref{fig:pred} 与图~\ref{fig:error} 同时显示：模型误差随 $\mu$ 增大而放大，对高 $\mu$ 离群样本存在系统性低估（残差图右侧多数落在 0 以下），这是后续引入对数目标/分位数回归或补充高 $\mu$ 样本的改进方向。
+按实验族误差（表~\ref{tab:errfamily}、图~\ref{fig:error} 右）显示：速度预实验、压强$\times$温度(W)、压强$\times$温度(Y) 等族的 MAE 约 0.022--0.024，预测较稳；在常规实验族中组合(Z) 的 MAE 最大（0.0486，平均偏低估 $-0.028$），粗糙度重复与粗糙度$\times$温度 MAE 约 0.0317--0.0361；长程温度仅 2 条、MAE 为 0.0798，其物理场景与常规短时测量不同，单独讨论。图~\ref{fig:pred} 与图~\ref{fig:error} 同时显示：模型误差随 $\mu$ 增大而放大，对高 $\mu$ 离群样本存在系统性低估（残差图右侧多数落在 0 以下），这是后续引入对数目标/分位数回归或补充高 $\mu$ 样本的改进方向。
 
 \begin{table}[H]
 \centering
@@ -790,6 +791,23 @@ QualityCNN（深度） & 0.624 & 0.476 & 0.592 & 0.646 & 0.375 \\
   \label{fig:error}
 \end{figure}
 
+\paragraph{不确定性区间覆盖率实测。}名义 90\% 区间在 227 条 OOF 样本上的覆盖率实测为 93.4\%（偏差 +3.4 个百分点，平均宽度 0.1407）；接近名义水平。
+\begin{table}[H]
+\centering
+\caption{近似 90\% 波动区间的覆盖率实测与区间宽度（分组 OOF，未按覆盖率调整区间宽度）}\label{tab:uncertainty}
+\footnotesize
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+分组 & n & 名义覆盖率 & 覆盖率 & 平均宽度 & 中位宽度 & 平均 $\sigma$ \\
+\midrule
+全部有效样本 & 227 & 90\% & 93.4\%（覆盖率实测） & 0.1407 & 0.1344 & 0.0433 \\
+质量可用 (0) & 162 & 90\% & 93.8\%（覆盖率实测） & 0.1397 & 0.1333 & 0.0429 \\
+需复核 (1) & 65 & 90\% & 92.3\%（覆盖率实测） & 0.1432 & 0.1383 & 0.0445 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
 \subsection{桌面工作台实现与界面演示}
 基于上述模型与特征，本文实现了 FrictionLab AI 本地桌面工作台（PyQt5 5.15\cite{pyqt}，无边框窗口与自绘组件），采用“深色液态玻璃”视觉方向：以 Blender Cycles 渲染帧经高斯模糊与冷调压暗作为全屏氛围背景，上层叠加半透明玻璃卡片（白色竖向渐变、细描边、顶部高光与斜向镜面流光）、Inter / Inter Tight 字体\cite{interfont}与自绘图表；导航栏使用 4 枚 3D 玻璃图标（智能读数、批量分析、数据总览、模型与说明），主读数以约 84 px 大字号呈现。应用完全在本地运行，模型与数据不出本机，推荐入口为 \texttt{02\_代码/启动工作台.bat} 或 \texttt{python src/desktop\_app.py}（图~\ref{fig:app}--\ref{fig:app3}）。
 
@@ -811,13 +829,13 @@ QualityCNN（深度） & 0.624 & 0.476 & 0.592 & 0.646 & 0.375 \\
   \label{fig:app}
 \end{figure}
 
-智能读数页面支持选择仓库样例或导入新的 CSV，并提供正压力 $N$ 输入（默认 3.85 N，可随配重调整）。系统自动完成 GBK/UTF-8 解码、列名识别、基线估计、特征提取与模型推理，返回集成 $\mu$、4 个分量模型结果、质量风险概率与判定、PGAP-Net 稳态注意力区间（琥珀色高权带）、物理指标与自动诊断建议。以样例 000（03.csv）为例，集成模型预测 $\mu=0.0647$，与 v5 标签 0.0648 误差仅 $-0.0001$，质量风险概率 25.4\%（判为可用），自动诊断为“未发现明显质量风险”。
+智能读数页面支持选择仓库样例、导入新的 CSV 或直接拖入 CSV，并提供正压力 $N$ 输入（默认 3.85 N，可随配重调整）。系统自动完成 GBK/UTF-8 解码、列名识别、基线估计、特征提取与模型推理，返回集成 $\mu$、4 个分量模型结果、质量风险概率与判定、PGAP-Net 稳态注意力区间（琥珀色高权带与可开关的第二 Y 轴注意力曲线）、稳态区间起止/注意力稳态质量占比、可开关的 Top 特征敏感度、物理指标与自动诊断建议。以样例 000（03.csv）为例，集成模型预测 $\mu=0.0647$，与 v5 标签 0.0648 误差仅 $-0.0000$，质量风险概率 28.3\%（判为质量可用），自动诊断为“未发现明显质量风险”。
 
-\textbf{CSV 驱动的实时 3D 运动重建与 Blender 参考影片。}装置没有位移编码器，因此本文将 3D 模块明确标注为“名义位移重建”的演示而非真实位移计量。桌面端 3D 视口（\texttt{Motion3DPane}，30 fps）以 Blender Cycles 离线渲染的冰面背景板、透明金属滑块与冰面倒影为素材（同一机位、中心投影与光点位置写入 \texttt{viewport\_meta.json}），按\textbf{当前样例或上传 CSV} 经 \texttt{reconstruct\_motion} 得到的名义推进（0→1）、竖向微动、横向摆动与归一化推力序列，实时计算滑块沿轨道的透视位置、缩放与切向角，并叠加接触阴影、冰面倒影、LED 脉动辉光、冰尘粒子、流光扫掠与底部进度条；推进曲线经平滑并强制单调，固定机位下微动不驱动可见位移（仅保留极小幅度的阴影/倒影呼吸），滑块贴冰面沿轨道直线稳定滑行；稳态段轨迹染为琥珀色，切换文件即完整重建，支持点击播放/暂停与拖动回看。为提升观感，另用 Blender 5.3\cite{blender}脚本化建模并以 Cycles（OptiX GPU）渲染 150 帧、1280$\times$720、30 fps 的参考影片：包含磨砂冰面、拉丝金属滑块（倒角、六角螺栓、铜质传感环与发光指示条）、虚化光斑与景深；环境光采用 Poly Haven CC0 HDRI（\texttt{studio\_kontrast\_04}）\cite{polyhaven}，冰面与金属材质采用 ambientCG CC0 PBR 贴图（\texttt{Ice003}、\texttt{Metal011}）\cite{ambientcg}。滑块推进由样例 020 的物理归一化力累积得到，随推进由冷光区滑入暖光区；该参考影片及其虚化帧用于视口背景与概念展示（图~\ref{fig:app3d}）。
+\textbf{CSV 驱动的实时 3D 运动重建与 Blender 参考影片。}装置没有位移编码器，因此本文将 3D 模块明确标注为“名义位移重建”的演示而非真实位移计量。桌面端 3D 视口（\texttt{Motion3DPane}，30 fps）以 Blender Cycles 离线渲染的冰面背景板、透明金属滑块与冰面倒影为素材（同一机位、中心投影与光点位置写入 \texttt{viewport\_meta.json}），按\textbf{当前样例或上传 CSV} 经 \texttt{reconstruct\_motion} 得到的名义推进（0→1）、竖向微动、横向摆动与归一化推力序列，实时计算滑块沿轨道的透视位置、缩放与切向角，并叠加接触阴影、冰面倒影、冰面质感纹理、分段渐隐运动拖尾、速度与摩擦力矢量、LED 脉动辉光、冰尘粒子、流光扫掠与底部进度条；支持播放/暂停、进度拖动、0.5×/1×/2× 倍速与 $\mu$/速度/位移状态角标，缺素材时使用程序化兜底画面；推进曲线经平滑并强制单调，固定机位下微动不驱动可见位移（仅保留极小幅度的阴影/倒影呼吸），滑块贴冰面沿轨道直线稳定滑行；稳态段轨迹染为琥珀色，切换文件即完整重建，支持点击播放/暂停与拖动回看。为提升观感，另用 Blender 5.3\cite{blender}脚本化建模并以 Cycles（OptiX GPU）渲染 150 帧、1280$\times$720、30 fps 的参考影片：包含磨砂冰面、拉丝金属滑块（倒角、六角螺栓、铜质传感环与发光指示条）、虚化光斑与景深；环境光采用 Poly Haven CC0 HDRI（\texttt{studio\_kontrast\_04}）\cite{polyhaven}，冰面与金属材质采用 ambientCG CC0 PBR 贴图（\texttt{Ice003}、\texttt{Metal011}）\cite{ambientcg}。滑块推进由样例 020 的物理归一化力累积得到，随推进由冷光区滑入暖光区；该参考影片及其虚化帧用于视口背景与概念展示（图~\ref{fig:app3d}）。
 
-\textbf{物理指标、自动诊断与结果导出。}系统从特征中提取峰值牵引尺度 $\mu_{\text{peak}}$、自适应平台估计、平台变异系数、Hampel 尖峰比例与温度漂移，并结合采样间隔、活跃段占比、温度通道完整性、分量模型分歧与多段牵引事件生成分级诊断建议（正常 / 提示 / 高风险）。单次分析支持导出 JSON 报告（读数、质量风险、指标与诊断）与运动学 CSV，便于归档与二次分析。
+\textbf{物理指标、自动诊断与结果导出。}系统从特征中提取峰值牵引尺度 $\mu_{\text{peak}}$、自适应平台估计、平台变异系数、Hampel 尖峰比例与温度漂移，并结合采样间隔、活跃段占比、温度通道完整性、分量模型分歧与多段牵引事件生成分级诊断建议（正常 / 提示 / 高风险）。单次分析支持导出 JSON 报告（读数、质量风险、指标与诊断）、与其同源的 HTML / Markdown 小报告，以及运动学 CSV，便于归档与二次分析；批量页支持区间/OOD/基线列、排序、筛选搜索、取消、失败重试与只导出需复核/失败子集。
 
-\textbf{工程实现、不确定性表达与验证。}桌面端采用 PyQt5 无边框窗口与自绘液态玻璃组件，模型由后台线程 \texttt{EngineLoader} 分步加载并更新启动进度；单样本读数与批量分析分别在独立工作线程（\texttt{PredictWorker} / \texttt{BatchWorker}）中执行并对推理引擎加锁，计算期间禁用相关控件并显示状态，避免界面卡顿与“点击无响应”。质量阈值（35\%/65\%）、自动诊断、近似 90\% 波动区间（由分组 OOF 残差 RMSE 0.0394/0.0501 与分量模型分歧启发式合成，界面注明非严格共形预测）与 OOD 提示集中于 \texttt{src/core/rules.py} 的单一实现，并在界面与 JSON 导出中给出。推理支持 PyTorch 与 ONNX Runtime 双后端（5 折 PGAP-Net 已导出 ONNX，最大绝对误差 $<10^{-6}$，无 PyTorch 的打包版与源码版结果一致）；仓库提供 13 项 pytest（规则单测、固定输入→固定输出回归、双后端一致性、标题栏与工具按钮点击、3D 视口素材与数据更新，以及 offscreen UI 冒烟）、\texttt{ruff} 静态检查与 GitHub Actions CI，并可由 PyInstaller 打包为含版本信息（2.1.0.0）、图标与首次运行引导的独立桌面应用；标题栏按钮通过接受按下事件避免被拖动区域吞掉点击，同时支持 Ctrl+O 导入、Ctrl+E 导出与 Ctrl+1..4 切换页面。
+\textbf{工程实现、不确定性表达与验证。}桌面端采用 PyQt5 无边框窗口与自绘液态玻璃组件，模型由后台线程 \texttt{EngineLoader} 分步加载并更新启动进度；单样本读数与批量分析分别在独立工作线程（\texttt{PredictWorker} / \texttt{BatchWorker}）中执行并对推理引擎加锁，计算期间禁用相关控件并显示状态，避免界面卡顿与“点击无响应”。质量阈值（35\%/65\%）、自动诊断、近似 90\% 波动区间（由分组 OOF 残差 RMSE 0.0394/0.0500 与分量模型分歧启发式合成，界面注明非严格共形预测，并如实标注覆盖率实测 93.4\%、平均区间宽度 0.1407）与 OOD 提示集中于 \texttt{src/core/rules.py} 的单一实现，并在界面与 JSON 导出中给出。推理支持 PyTorch 与 ONNX Runtime 双后端（5 折 PGAP-Net 已导出 ONNX，最大绝对误差 $<10^{-6}$，无 PyTorch 的打包版与源码版结果一致）；仓库提供 pytest 回归测试（规则单测、固定输入→固定输出回归、双后端一致性、标题栏与工具按钮点击、3D 视口素材与数据更新、批量失败隔离与阈值单一来源，以及 offscreen UI 冒烟）、\texttt{ruff} 静态检查与 GitHub Actions CI，并可由 PyInstaller 打包为含版本信息（2.1.0.0）、图标与首次运行引导的独立桌面应用；标题栏按钮通过接受按下事件避免被拖动区域吞掉点击，同时支持 Ctrl+O 导入、Ctrl+E 导出与 Ctrl+1..4 切换页面。
 
 \begin{figure}[htbp]
   \centering
@@ -837,7 +855,7 @@ QualityCNN（深度） & 0.624 & 0.476 & 0.592 & 0.646 & 0.375 \\
   \label{fig:appbatch}
 \end{figure}
 
-批量分析页面面向实验批次处理：一次选择多个 CSV（或一键分析 6 条内置样例），逐文件自动读取与推理，输出预测 $\mu$、各分量模型、质量风险、判定与耗时，可导出汇总 CSV，并可双击已知样例回到智能读数页。数据总览页面展示 229 条独立波形、$\mu$ 分布（均值 0.1248、中位 0.1124）、质量构成（162 可用 / 67 需复核）与 10 个实验族的样本分布。模型与说明页面汇总 E1 主结果条形图（集成 0.0291 至基线 0.0512）、四类输出的来源与评测协议，并给出 3D 影片的边界说明与 CC0/OFL 素材来源清单（图~\ref{fig:app3}）。
+批量分析页面面向实验批次处理：一次选择多个 CSV、拖入多个 CSV 或一键分析 6 条内置样例，逐文件自动读取与推理（单文件失败隔离），输出预测 $\mu$、各分量模型、质量风险、判定、90\% 区间、OOD 与基线，可筛选、排序、取消、重试失败项并导出汇总 CSV 或需复核/失败子集，并可双击已知样例回到智能读数页。数据总览页面展示 229 条独立波形、$\mu$ 分布（均值 0.1248、中位 0.1124）、质量构成（162 可用 / 67 需复核）与 10 个实验族的样本分布。模型与说明页面汇总真实推理后端状态、特征版本与工件哈希、E1 主结果条形图（集成 0.0291 至基线 0.0512）、四类输出的来源与评测协议，并给出 3D 影片的边界说明与 CC0/OFL 素材来源清单（图~\ref{fig:app3}）。
 
 \begin{figure}[htbp]
   \centering
@@ -849,8 +867,8 @@ QualityCNN（深度） & 0.624 & 0.476 & 0.592 & 0.646 & 0.375 \\
 \subsection{讨论与局限性}
 结合上述实验，本文的局限性可归纳为四方面：
 \begin{itemize}[leftmargin=2em,itemsep=2pt]
-  \item \textbf{数据与标签}：仅 229 条独立波形，实验族与金属/工况分布不均衡（长程温度仅 2 条）；元数据 Ra/转速缺失严重（有效数仅 83/212、57/212）；$\mu$ 标签由规则管线 v5 生成而非独立计量金标准，v2/APP/v5 三版本差异使标签存在约 0.02--0.04 的固有噪声。
-  \item \textbf{模型}：深度时序模型在 227 条样本上明显弱于物理特征模型；PGAP-Net 的注意力弱监督来自 v5 稳态区间，虽在测试折上评估 IoU，但本质仍是对规则先验的蒸馏，并非完全无监督发现；其注意力定位精度（IoU $\approx0.26$）与 Oracle（$R^2=0.686$）仍有差距。
+  \item \textbf{数据与标签}：仅 229 条独立波形，实验族与金属/工况分布不均衡（长程温度仅 2 条）；元数据 Ra/转速缺失严重（有效数仅 83/212、57/212）；$\mu$ 标签由规则管线 v5 生成而非独立计量金标准，v2/APP/v5 三版本差异使标签存在约 0.019--0.042 的固有噪声。
+  \item \textbf{模型}：深度时序模型在 227 条样本上明显弱于物理特征模型；PGAP-Net 的注意力弱监督来自 v5 稳态区间，虽在测试折上评估 IoU，但本质仍是对规则先验的蒸馏，并非完全无监督发现；其注意力定位精度（IoU $\approx0.281$）与 Oracle（$R^2=0.686$）仍有差距。
   \item \textbf{评估与泛化}：分组 CV 与留一族外推表明模型在未见实验族（特别是速度族、组合(Z)）上泛化有限；质量分类 AUC 仅约 0.70--0.75，阈值与类权重仍有优化空间；受公开同口径数据缺失与时间限制，未做独立外部数据集验证。
   \item \textbf{系统}：上传新 CSV 时的基线目前采用启发式估计，与 v5 基线存在一定偏差，可能影响未知文件的预测一致性；Blender 3D 影片为基于力累积与惯性微动的名义位移演示，不含真实位移编码器；桌面端已支持本地推理，但尚未接入实时采集、在线学习与装置端部署。
 \end{itemize}
@@ -862,9 +880,9 @@ QualityCNN（深度） & 0.624 & 0.476 & 0.592 & 0.646 & 0.375 \\
 本项目完成了从原始 CSV 到可复现数据工程、多任务模型、消融分析、可解释性与交互工作台的完整闭环，主要结论如下：
 \begin{enumerate}[leftmargin=2em,itemsep=2pt]
   \item \textbf{数据工程}：完成 408 个原始 CSV 到 229 条独立波形、227 条有效 $\mu$ 与 96 维物理/信号特征的可复现构建，发现并量化了重复副本与三版标签口径不一致问题；通过 SHA256 去重、统一 v5 标签与标签版本审计，为后续建模提供了可信的数据基础。
-  \item \textbf{主任务}：构建了覆盖物理基线、经典/物理模型、深度时序模型与质量分类的系统对比。物理特征集成模型取得最优 $\mu$ 预测（MAE $=0.0291\pm0.0007$、$R^2=0.627\pm0.019$），显著优于 B0-simple 全段均值基线（MAE $=0.0512$）与全部端到端深度模型（最优 CNN-BiGRU MAE $=0.0371$）；在质量可用子集上 $R^2$ 达 0.718。
-  \item \textbf{注意力与物理读数}：提出并实现了 PGAP-Net，用可解释注意力实现 $\mu=\sum_t\alpha_t(F_t-b)/N$ 的物理读数；通过均匀注意力 / 学习注意力 / Oracle 消融（$R^2$：0.020 $\rightarrow$ 0.307 $\rightarrow$ 0.686）定量揭示了稳态定位这一核心瓶颈。
-  \item \textbf{质量评估与应用}：完成信号质量弱监督判别研究（逻辑回归正类 F1 $=0.545$，ExtraTrees ROC-AUC $=0.745$），并将预测、质量门、稳态注意力、物理指标与自动诊断、批量分析与数据总览整合为包含 4 个页面（智能读数、批量分析、数据总览、模型与说明）的 FrictionLab AI 本地桌面工作台（液态玻璃界面、可独立打包），内嵌按当前 CSV 实时重建的 3D 冰面滑块视口与近似 90\% 区间/OOD 提示，支持 JSON/CSV 结果导出。
+  \item \textbf{主任务}：构建了覆盖物理基线、经典/物理模型、深度时序模型与质量分类的系统对比。物理特征集成模型取得最优 $\mu$ 预测（MAE $=0.0291\pm0.0007$、$R^2=0.627\pm0.019$），显著优于 B0-simple 全段均值基线（MAE $=0.0512$）与全部深度模型（深度中最优 PGAP-Net MAE $=0.0335$，端到端最优 CNN-BiGRU MAE $=0.0380$）；在质量可用子集上 $R^2$ 达 0.718。
+  \item \textbf{注意力与物理读数}：提出并实现了 PGAP-Net，用可解释注意力实现 $\mu=\sum_t\alpha_t(F_t-b)/N$ 的物理读数；通过均匀注意力 / 学习注意力 / Oracle 消融（$R^2$：0.020 $\rightarrow$ 0.430 $\rightarrow$ 0.686）定量揭示了稳态定位这一核心瓶颈。
+  \item \textbf{质量评估与应用}：完成信号质量弱监督判别研究（LogisticRegression 正类 F1 $=0.545$，RandomForest ROC-AUC $=0.749$），并将预测、质量门、稳态注意力、物理指标与自动诊断、批量筛选/子集导出与数据总览整合为包含 4 个页面（智能读数、批量分析、数据总览、模型与说明）的 FrictionLab AI 本地桌面工作台（液态玻璃界面、可独立打包），内嵌按当前 CSV 实时重建的 3D 冰面滑块视口与近似 90\% 区间/OOD 提示，支持 JSON / HTML / Markdown / CSV 结果导出。
 \end{enumerate}
 
 \subsection{创新点}
@@ -966,7 +984,9 @@ python src/build_report_latex.py    # 生成并编译本报告（默认匿名公
 \texttt{src/motion3d\_pane.py} & CSV 实时 3D 运动视口：Cycles 背景板/透明滑块/倒影 + 固定机位直线稳定滑行、实时阴影、辉光与冰尘 \\
 \texttt{src/blender\_scene.py, prepare\_blender\_motion.py} & Blender 5.3 场景脚本：视口素材（--mode viewport）与参考影片（Cycles OptiX，150 帧 720p） \\
 \texttt{src/make\_viewport\_assets.py, make\_ppt\_assets.py} & 视口素材后期（辉光/裁切/倒影/元数据）与 PPT 背景、截图、E1/E5/E6 定制图表 \\
-\texttt{src/core/, tests/, packaging/} & 共享规则与路径（core）、13 项 pytest（tests）、PyInstaller 打包与版本信息（packaging） \\
+\texttt{src/make\_screenshots.py, make\_demo\_example.py, make\_report\_sample.py} & 四页截图（1280×800 与 2×）统一生成、样例 000 指标产物与小报告样例导出 \\
+\texttt{src/verify\_consistency.py, check\_ppt\_layout.py} & 指标产物/展示字典/LaTeX 报告/PPT 全链路一致性校验与 PPT 版式越界/重叠检查 \\
+\texttt{src/core/, tests/, packaging/} & 共享规则/预处理/指标视图（core）、pytest 回归（tests）、PyInstaller 打包与版本信息（packaging） \\
 \texttt{src/legacy/streamlit\_app.py} & 归档的旧版 Streamlit 网页演示（诊断规则委托 core.rules） \\
 \texttt{src/build\_report\_latex.py} & LaTeX 报告生成与编译脚本（默认匿名公开版；--personal 生成署名提交版） \\
 \texttt{src/build\_ppt.py} & 汇报 PPT 生成脚本（默认匿名公开版；--personal 生成署名提交版） \\
@@ -997,9 +1017,9 @@ python src/build_report_latex.py    # 生成并编译本报告（默认匿名公
 \toprule
 项目 & 说明 \\
 \midrule
-操作系统 / Python & Windows 11；Python 3.12（Anaconda） \\
-核心依赖 & torch 2.14.1（CUDA 可用）、onnxruntime 1.20.1、scikit-learn 1.5.1、pandas 2.2.2、numpy 1.26.4、scipy 1.13.1、matplotlib 3.9.2、plotly 5.24.1、PyQt5 5.15.10、joblib、python-docx、python-pptx；pytest 7.4.4、ruff、PyInstaller 6.22（独立打包）；Blender 5.3（Cycles OptiX GPU）用于参考影片渲染 \\
-随机种子 & 42、2025、2026（经典模型 3 seeds；深度模型 seed=42，折内 seed=42+fold） \\
+操作系统 / Python & Windows 11（原始开发/打包）；Linux + XeLaTeX（本版报告/PPT 重生成与一致性校验）；Python 3.12 \\
+核心依赖 & torch 2.16.0+cpu（当前为 CPU 构建，CUDA 优先/CPU 回退）、onnxruntime 1.20.1、scikit-learn 1.5.1、pandas 2.2.2、numpy 1.26.4、scipy 1.13.1、matplotlib 3.9.2、plotly 5.24.1、PyQt5 5.15.10、joblib、python-docx、python-pptx 1.0.2；pytest 7.4.4、ruff；重新编译 PDF 需 texlive-xetex、texlive-lang-chinese 与 Noto CJK 字体；Blender 5.3（Cycles）用于参考影片渲染 \\
+随机种子 & 42、2025、2026（经典模型与深度模型均为 3 seeds；PGAP 5 折 $\times$ 3 种子，seed=42 为部署版） \\
 数据版本 & 原始 408 CSV；SHA256 去重 229 条；v5 标签重算文件 data/labels\_v5.csv \\
 输出与日志 & outputs/metrics/*.csv、outputs/predictions/*.csv/npz、outputs/models/*.joblib/pt、outputs/figures/*.png、outputs/audit/*.json \\
 复现差异 & GPU 非确定性算子可能使深度模型末位小数有微小波动；经典模型可完全复现 \\
@@ -1013,9 +1033,9 @@ python src/build_report_latex.py    # 生成并编译本报告（默认匿名公
   \item 数据规模：原始 408 CSV $\rightarrow$ 结果行去重 244 $\rightarrow$ SHA256 独立波形 229 $\rightarrow$ $\mu$ 有效 227 $\rightarrow$ 质量可用 162 / 需复核 67；
   \item 标签分布：$\mu$ 均值 0.1248、标准差 0.0710、中位数 0.1124、范围 0.030--0.484；v2 与 APP 重合 166 条，$r=0.661$、MAE $=0.042$；
   \item 主任务 E1：最优集成 MAE $=0.0291\pm0.0007$、$R^2=0.627\pm0.019$（3 种子均值）；可用子集 MAE $=0.0277$、$R^2=0.718$；
-  \item 消融 E2/E3：仅力特征 MAE 0.0305 / $R^2$ 0.546；注意力 R² 0.020 / 0.307 / 0.686；注意力 IoU $0.264\pm0.168$；
-  \item 质量 E5：逻辑回归 F1$_{\text{pos}}=0.545$；ExtraTrees AUC 0.745；无监督 IsolationForest AUC 0.571；QualityCNN AUC 0.646；
-  \item 系统：\texttt{python src/desktop\_app.py}（或双击 \texttt{启动工作台.bat}）启动本地桌面工作台后，可在“智能读数”页选择样例或导入 CSV；样例 000 预测 $\mu=0.0647$，与 v5 标签 0.0648 误差 $-0.0001$。
+  \item 消融 E2/E3：仅力特征 MAE 0.0305 / $R^2$ 0.546；注意力 R² 0.020 / 0.430 / 0.686；注意力 IoU $0.281\pm0.167$；
+  \item 质量 E5：LogisticRegression F1$_{\text{pos}}=0.545$；RandomForest AUC $=0.749$（ExtraTrees 0.745）；无监督 IsolationForest AUC 0.571；QualityCNN AUC 0.597；
+  \item 系统：\texttt{python src/desktop\_app.py}（或双击 \texttt{启动工作台.bat}）启动本地桌面工作台后，可在“智能读数”页选择样例或导入 CSV；样例 000 预测 $\mu=0.0647$，与 v5 标签 0.0648 误差 $-0.0000$。
 \end{itemize}
 所有这些数值均由仓库中的 \texttt{outputs/metrics/*.csv} 与 \texttt{results\_summary.json} 自动核对生成，避免手工抄录误差。
 

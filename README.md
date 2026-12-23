@@ -171,15 +171,19 @@ python src/pgap_net.py
 python src/deep_models.py --stage quality
 python src/interpret.py
 
-# 3) 出版级图表、报告与 PPT
+# 3) 出版级图表、截图、报告、PPT 与小报告样例
 python src/make_figures.py
+python src/make_demo_example.py      # 样例 000 统一演示指标（报告/PPT/小报告/校验共用）
+python src/make_screenshots.py       # 06_截图 四页 + 高 DPI 组 + geometry.json
+python src/make_report_sample.py     # 小报告样例 HTML/Markdown
+python src/make_ppt_assets.py        # 按控件几何裁剪配图，写 assets_manifest.json
 python src/build_report_latex.py     # 默认匿名公开版；--personal 生成署名提交版
 python src/build_ppt.py              # 默认匿名公开版；--personal 生成署名提交版
+python src/verify_consistency.py     # 指标 ↔ 展示字典 ↔ 报告 ↔ PPT 全链路一致性（非零退出即失败）
 
-# 4) 3D 视口素材（可选，需要本地 Blender 5.3 + Cycles GPU）与 PPT 素材
+# 4) 3D 视口素材（可选，需要本地 Blender 5.3 + Cycles GPU）
 blender -b --factory-startup -P src/blender_scene.py -- --mode viewport --res 2000x900 --samples 128
 python src/make_viewport_assets.py
-python src/make_ppt_assets.py
 
 # 5) 测试、打包
 QT_QPA_PLATFORM=offscreen python -m pytest -q

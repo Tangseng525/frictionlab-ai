@@ -65,6 +65,10 @@ def render(out_dir: Path, size: str, scale: int) -> list[Path]:
             outputs.append(dst)
             w, h = _pixel_size(dst)
             print(f"[screenshots] {dst}  {w}x{h}")
+        geo = tmp_dir / "shots_geometry.json"
+        if scale == 1 and geo.exists():
+            shutil.copyfile(geo, out_dir / "geometry.json")
+            print(f"[screenshots] {out_dir / 'geometry.json'}")
         return outputs
 
 

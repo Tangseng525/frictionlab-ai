@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FrictionLab AI 单次读数报告</title>
+<style>
+  :root { color-scheme: light; }
+  body { font-family: "Inter", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+         margin: 0; padding: 32px; background: #f4f8fb; color: #0f2433; line-height: 1.55; }
+  main { max-width: 880px; margin: 0 auto; background: #fff; border-radius: 16px; padding: 28px 32px;
+          box-shadow: 0 8px 30px rgba(15, 36, 51, 0.08); }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 26px 0 8px; color: #0b5b73; border-bottom: 1px solid #e2ecf2; padding-bottom: 4px; }
+  .meta { color: #55707f; font-size: 12px; }
+  .headline { display: flex; gap: 16px; flex-wrap: wrap; margin: 16px 0 4px; }
+  .card { flex: 1 1 220px; border: 1px solid #dce9f0; border-radius: 12px; padding: 12px 16px; background: #f8fbfd; }
+  .card .k { font-size: 12px; color: #55707f; }
+  .card .v { font-size: 26px; font-weight: 700; color: #073b4c; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #edf3f7; vertical-align: top; }
+  th { width: 160px; color: #46606f; font-weight: 600; white-space: nowrap; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  ul { margin: 6px 0; padding-left: 18px; font-size: 13px; }
+  li span { display: block; color: #46606f; }
+  li.sev-warn b { color: #b45309; }
+  li.sev-danger b { color: #b91c1c; }
+  li.sev-ok b { color: #047857; }
+  footer { margin-top: 24px; font-size: 11.5px; color: #6a8291; }
+  @media print { body { background: #fff; padding: 0; } main { box-shadow: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>FrictionLab AI 单次读数报告</h1>
+  <div class="meta">生成时间：2026-12-23T13:49:02 ｜ 本地推理，数据不出本机</div>
+  <div class="headline">
+    <div class="card"><div class="k">集成摩擦系数 μ</div><div class="v">0.0647</div></div>
+    <div class="card"><div class="k">质量判定</div><div class="v">质量可用</div>
+      <div class="k">风险概率 28.3%</div></div>
+  </div>
+  <h2>读数摘要</h2>
+  <table><tbody><tr><th>来源</th><td>样例 000 · 03.csv</td></tr><tr><th>样例 ID</th><td>000</td></tr><tr><th>正压力 N</th><td>3.85 N</td></tr><tr><th>集成 μ</th><td>0.0647</td></tr><tr><th>分量模型</th><td>Physics-Huber 0.0665 ｜ GBR-Huber 0.0620 ｜ RandomForest 0.0663 ｜ PGAP-Net 0.0375</td></tr><tr><th>集成权重</th><td>0.6 * Physics-Huber + 0.4 * GBR-Huber</td></tr><tr><th>质量风险概率</th><td>28.3%</td></tr><tr><th>质量判定</th><td>质量可用</td></tr><tr><th>分量风险</th><td>RandomForest 20.1% ｜ PGAP-Net 质量头 36.5%</td></tr><tr><th>近似 90% 区间</th><td>[0.0000, 0.1296]（σ=0.0395，分量分歧 σ=0.0025，覆盖率实测 93.4%，名义 90%）</td></tr><tr><th>OOD 提示</th><td>分布内（超界特征占比 4.2%）</td></tr><tr><th>稳态区间</th><td>15.6–19.2 s ｜ 注意力稳态质量占比 41.4%</td></tr><tr><th>信号</th><td>基线 -0.2856 N ｜ dt 0.20 s ｜ 时长 40.8 s ｜ 原始 205 点 / 重采样 192 点</td></tr><tr><th>标签对照</th><td>标签 μ=0.0648 ｜ v5 质量标签=0</td></tr></tbody></table>
+  <h2>自动诊断</h2>
+  <ul><li class='sev-ok'><b>未发现明显质量风险</b><span>采样间隔、平台稳定性、尖峰比例与温度通道均在合理范围，可按当前集成读数采用，并通过重复测量确认一致性。</span></li></ul>
+  <h2>Top 特征敏感度（局部置换）</h2><table><thead><tr><th>特征</th><th>Δμ</th></tr></thead><tbody><tr><td>f_act_q25</td><td class='num'>-0.05119</td></tr><tr><td>f_act_q10</td><td class='num'>+0.00931</td></tr><tr><td>f_act_q50</td><td class='num'>+0.00492</td></tr><tr><td>w_energy</td><td class='num'>-0.00355</td></tr><tr><td>f_iqr</td><td class='num'>-0.00146</td></tr></tbody></table>
+  <h2>口径与边界</h2>
+  <table><tbody>
+    <tr><th>质量阈值</th><td>风险 &lt;35% 可用 ｜ 35–65% 建议复核 ｜ ≥65% 高风险</td></tr>
+    <tr><th>规则来源</th><td>阈值来自 5 折分组 CV 下质量分类器（Logistic / RandomForest / PGAP 质量头）的 F1 与误报复核代价折中，使高召回优先覆盖需复核样本；详见报告 §4.6 与 outputs/metrics/e5_quality_summary.csv。</td></tr>
+    <tr><th>说明</th><td>μ 为基于多通道力传感时序的智能读数；3D 影片为名义位移重建演示，不是真实位移计量。</td></tr>
+  </tbody></table>
+  <footer>FrictionLab AI · 单次读数报告由 snapshot_payload 直接生成，指标口径与界面/JSON 导出一致。</footer>
+</main>
+</body>
+</html>

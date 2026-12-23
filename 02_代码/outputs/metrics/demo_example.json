@@ -1,0 +1,35 @@
+{
+  "sample_id": "000",
+  "source_name": "03.csv",
+  "family": "速度预实验",
+  "normal_force_N": 3.85,
+  "label_mu": 0.06475,
+  "label_quality": 0,
+  "prediction": {
+    "mu_ensemble": 0.06471418802489182,
+    "physics_huber": 0.06651156197239073,
+    "gbr_huber": 0.06201812710364344,
+    "random_forest": 0.06628959583333331,
+    "pgap_net": 0.03747477969154715
+  },
+  "quality": {
+    "risk_probability": 0.2830099304442061,
+    "risk_rf": 0.20059183896570465,
+    "risk_pgap": 0.36542802192270757,
+    "verdict": "质量可用",
+    "verdict_key": "ok"
+  },
+  "uncertainty": {
+    "lo": 0.0,
+    "hi": 0.1296269706320018,
+    "sigma": 0.0025326425920791534
+  },
+  "steady": {
+    "available": true,
+    "start_s": 15.593717509851414,
+    "end_s": 19.225131176529143,
+    "mass_frac": 0.41379409355652863
+  },
+  "backend": "torch",
+  "feature_version": "f96-v5.1"
+}

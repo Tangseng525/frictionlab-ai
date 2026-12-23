@@ -4,9 +4,10 @@
 
 ## 1. 运行环境
 
-- 操作系统：Windows 11（代码本身跨平台，`build_report_latex.py` 生成 LaTeX 源码并调用 XeLaTeX 编译 PDF）
-- Python：3.12（Anaconda）
-- 核心依赖：见 [requirements.txt](requirements.txt)。实测版本：torch 2.14.1（CUDA 可用）、scikit-learn 1.5.1、pandas 2.2.2、numpy 1.26.4、scipy 1.13.1、matplotlib 3.9.2、plotly 5.24.1、PyQt5 5.15.10、opencv-python 4.10.0、joblib、python-docx、python-pptx；3D 影片由 Blender 5.3（Cycles OptiX GPU）离线渲染
+- 操作系统：Windows 11（原始开发/打包）与 Linux（本版报告/PPT 重生成与一致性校验；代码跨平台，`build_report_latex.py` 生成 LaTeX 源码并调用 XeLaTeX 编译 PDF）
+- Python：3.12
+- 核心依赖：见 [requirements.txt](requirements.txt)。Windows 开发环境实测版本：torch 2.14.1（CUDA 可用）、scikit-learn 1.5.1、pandas 2.2.2、numpy 1.26.4、scipy 1.13.1、matplotlib 3.9.2、plotly 5.24.1、PyQt5 5.15.10、opencv-python 4.10.0；Linux 收尾验收环境实测：torch 2.16.0+cpu、onnxruntime 1.20.1、PyQt5 5.15.10、pytest 7.4.4；3D 影片由 Blender 5.3（Cycles OptiX GPU）离线渲染
+- Linux 编译 PDF（XeLaTeX + 中文支持）：`sudo apt-get install -y texlive-xetex texlive-lang-chinese texlive-latex-extra texlive-pictures texlive-fonts-recommended fonts-noto-cjk`；模板会自动检测字体：Windows 用 SimSun/Microsoft YaHei/Consolas，Linux 回退 Noto Serif/Sans CJK SC 与 DejaVu Sans Mono
 - 安装：`pip install -r requirements.txt`（无 GPU 时 PyTorch 自动使用 CPU）
 - 本地桌面工作台（推荐）：优先运行打包版 `dist\FrictionLabAI\FrictionLabAI.exe`（或双击 `启动工作台.bat`，会自动优先调用 exe）；源码运行 `python src/desktop_app.py`。全部推理在本机完成，不需要浏览器与网络
 - 依赖分层：`requirements-app.txt`（轻量运行时，无 PyTorch，使用 ONNX Runtime 5 折 PGAP-Net）/ `requirements-dev.txt`（训练+报告+测试）/ `requirements-lock.txt`（锁定版本）；桌面端在无 PyTorch 环境自动切换 ONNX，数值与 PyTorch 一致（<1e-6）
@@ -81,7 +82,9 @@
     ├── export_pgap_onnx.py   导出 PGAP-Net 5 折 ONNX 与标准化统计量（无 PyTorch 兜底推理）
     ├── blender_scene.py      Blender 5.3 场景脚本（Cycles OptiX：150 帧参考影片 + `--mode viewport` 视口素材）
     ├── make_viewport_assets.py  视口素材后期：辉光/分级/暗角、滑块裁切、冰面倒影与投影元数据
-    ├── make_ppt_assets.py    汇报 PPT 视觉素材：封面/章节背景、圆角截图、E1/E5/E6 定制图表
+    ├── make_ppt_assets.py    汇报 PPT 视觉素材：封面/章节背景、按 geometry.json 控件几何裁剪圆角截图、E1/E5/E6 定制图表与 assets_manifest.json
+    ├── make_demo_example.py / make_report_sample.py  样例 000 统一演示指标产物与 HTML/Markdown 小报告样例
+    ├── verify_consistency.py / check_ppt_layout.py   指标↔展示字典↔报告↔PPT 一致性校验、PPT 越界/重叠/溢出检查
     ├── prepare_blender_motion.py  由样例 020 生成 Blender 动画运动参数
     ├── team_config.py        署名隔离：默认匿名输出，仅本地 team_local.json 存在时生成署名提交版
     ├── report_template.tex   LaTeX 报告正文模板（XeLaTeX + ctexart）
@@ -123,8 +126,17 @@ python src/make_figures.py
 # 9) 启动本地桌面工作台（推荐；或双击 启动工作台.bat；可用 --shots <dir> --size 1280x800 自动逐页截图）
 python src/desktop_app.py
 
-# 可选：重新生成 06_截图 四页界面截图（1280×800 + 高 DPI 2×）
+# 可选：重新生成 06_截图 四页界面截图（1280×800 + 高 DPI 2×，同时写出控件几何 geometry.json）
 python src/make_screenshots.py
+
+# 报告 / PPT / 小报告重生成与全链路一致性校验
+python src/make_demo_example.py          # outputs/metrics/demo_example.json（样例 000 统一演示数值）
+python src/make_report_sample.py         # outputs/report_samples/sample_000_report.html/.md
+python src/make_ppt_assets.py            # 按 geometry.json 裁剪 PPT 配图并写 assets_manifest.json
+python src/build_report_latex.py         # XeLaTeX 3 遍编译 + 页数/缺字/Overfull/引用自检
+python src/build_ppt.py                  # 16 页 PPT（数值全部注入自指标产物）
+python src/check_ppt_layout.py           # 越界 / 文本重叠 / 文本溢出 / 字体与页码统一
+python src/verify_consistency.py         # 指标产物 ↔ 展示字典 ↔ LaTeX 报告 ↔ PPT 全链路一致（失败非零退出）
 
 # 可选：归档的旧版网页演示（非主要交付入口）
 streamlit run src/legacy/streamlit_app.py

@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+import importlib.metadata as md
+import json
 import sys
 from pathlib import Path
 
@@ -58,11 +60,23 @@ E2_ROWS = {"force": E2.get("force_only") or {}, "inertia": E2.get("force_inertia
 E3_ROWS = [E3.get("uniform") or {}, E3.get("learned") or {}, E3.get("oracle") or {}]
 W = load_ensemble_weights()
 PPT_TOTAL_PAGES = int(M.get("ppt_pages", 16)) if M.get("ppt_pages") else 16
-# 界面演示样例（000）的预测/风险不在 5 个汇总产物中，保留为单一演示常量
-DEMO = {"id": "000", "pred": "0.0647", "label": "0.0648", "risk": "25.4%"}
+ASSET_MANIFEST = json.loads((ASSET / "assets_manifest.json").read_text(encoding="utf-8")) \
+    if (ASSET / "assets_manifest.json").exists() else {}
+_DEMO_RAW = M.get("demo") or {}
+_DEMO_PRED = (_DEMO_RAW.get("prediction") or {}).get("mu_ensemble")
+_DEMO_LABEL = _DEMO_RAW.get("label_mu")
+_DEMO_RISK = (_DEMO_RAW.get("quality") or {}).get("risk_probability")
+DEMO = {
+    "id": str(_DEMO_RAW.get("sample_id") or "—"),
+    "source": str(_DEMO_RAW.get("source_name") or "—"),
+    "pred": _metric_fmt(_DEMO_PRED, 4),
+    "label": _metric_fmt(_DEMO_LABEL, 4),
+    "risk": (f"{float(_DEMO_RISK) * 100:.1f}%" if _DEMO_RISK is not None else "—"),
+    "verdict": str((_DEMO_RAW.get("quality") or {}).get("verdict") or "—"),
+}
 BUILTIN_SAMPLES = 6
 BATCH_MAX = 30
-FEAT_GROUPS = (58, 25, 13)
+FEAT_GROUPS = tuple(D.get("feature_groups") or (58, 25, 13))
 _ratio_raw = D.get("review_ratio")
 if _ratio_raw is None and D.get("quality_review") is not None and D.get("unique_waveforms"):
     _ratio_raw = float(D["quality_review"]) / float(D["unique_waveforms"])
@@ -281,7 +295,7 @@ def pill(slide, x, y, w, h, text, fill, color, line=None, size=11.0, bold=True, 
        anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.0)
 
 
-def header(slide, kicker: str, title: str, page: int, dark: bool = False, title_size: float = 27.5):
+def header(slide, kicker: str, title: str, page: int, dark: bool = False, title_size: float = 27.0):
     rect(slide, ML, 0.44, 0.11, 0.11, fill=CYAN if not dark else CYAN_LIGHT)
     tb(slide, ML + 0.21, 0.33, 9.8, 0.3, kicker, size=11.8, bold=True,
        color=TEAL if not dark else CYAN_LIGHT, line_spacing=1.0)
@@ -323,18 +337,25 @@ def stat_card(slide, x, y, w, h, label, value, note="", accent=TEAL, value_size=
            color=MUTED if not dark else D_MUTED, line_spacing=1.0)
 
 
-def place_shot(slide, asset_name: str, x: float, y: float, visual_w: float,
-               visual_w_px: float, pad_px: float, visual_h_px: float):
-    """放置带透明阴影留白的圆角截图；(x, y) 为截图可视区域左上角。"""
+def place_shot(slide, asset_name: str, x: float, y: float, visual_w: float, visual_h: float | None = None):
+    """放置带透明阴影留白的圆角截图；(x, y) 为截图可视区域左上角。
+
+    可视区域像素尺寸与阴影留白从 make_ppt_assets 生成的 assets_manifest.json 读取，
+    不再在版式脚本里写死旧截图的像素坐标/尺寸。
+    """
     path = ASSET / asset_name
     with Image.open(path) as im:
         iw, ih = im.size
-    pad = visual_w * pad_px / visual_w_px
-    total_w = visual_w * iw / visual_w_px
-    total_h = visual_w * ih / visual_w_px
+    meta = ASSET_MANIFEST.get(asset_name) or {}
+    vw_px = float(meta.get("visual_w_px") or iw)
+    vh_px = float(meta.get("visual_h_px") or ih)
+    pad_px = float(meta.get("pad_px") or 0.0)
+    pad = visual_w * pad_px / vw_px
+    total_w = visual_w * iw / vw_px
+    total_h = visual_w * ih / vw_px
     slide.shapes.add_picture(str(path), Inches(x - pad), Inches(y - pad),
                              width=Inches(total_w), height=Inches(total_h))
-    return visual_w * visual_h_px / visual_w_px
+    return float(visual_h) if visual_h is not None else visual_w * vh_px / vw_px
 
 
 def add_table(slide, x, y, w, headers, rows, col_ratios, font_size=13.0, row_h=0.46,
@@ -454,7 +475,7 @@ tb(s, ML + 0.32, 5.56, 5.30, 0.62,
 label_line(s, 6.95, 1.58, 5.6, "来自本项目的实际数据证据")
 cards = [
     ("原始数据 → 独立波形", f"{_int(D.get('raw_files'))} → {_int(D.get('unique_waveforms'))}",
-     f"含 {_int(D.get('exact_duplicate_rows'))} 条完全重复副本（SHA256 去重）", NAVY),
+     f"含 {_int(D.get('exact_duplicate_rows'))} 条重复副本（SHA256）", NAVY),
     ("标签口径一致性", f"r = {_f(LA.get('pearson_r'), 3)}",
      f"v2 与 APP 重合 {_int(LA.get('overlap'))} 条 · MAE {_f(LA.get('mae'), 3)}", TEAL),
     ("需人工复核占比", REVIEW_PCT,
@@ -487,9 +508,9 @@ outs = [
      "解决 · 读数与结果对照", NAVY),
     ("02", "质量评估与自动诊断", "输出质量风险概率与可用 / 建议复核 / 高风险判定；自动提示采样间隔、尖峰、平台波动、静息段不足与多段牵引。",
      "解决 · 判断这次测量能不能信", TEAL),
-    ("03", "CSV 驱动 3D 运动视口", "按当前 CSV 的力与惯性实时重建 3D 视口：滑块位姿、稳态轨迹、倒影与推力随文件更新；另附 Blender 参考片。",
+    ("03", "CSV 驱动 3D 运动视口", "按当前 CSV 的力与惯性实时重建 3D 视口：滑块位姿、稳态轨迹、接触纹理、拖尾、速度/摩擦力矢量与倍速回放随文件更新；另附 Blender 参考片。",
      "解决 · 过程不可见、启停难确认", CYAN),
-    ("04", "批量分析、导出与复核", "一次上传多个 CSV，汇总 μ、分量、质量风险与判定并导出 CSV；单次可导出 JSON 报告与逐点运动学 CSV。",
+    ("04", "批量分析、导出与复核", "上传或拖入多个 CSV，筛选/排序/取消/重试并导出需复核子集；单次可导出 JSON、同源 HTML / Markdown 小报告与运动学 CSV。",
      "解决 · 批量整理与归档耗时", AMBER),
 ]
 cw4 = (CW - 3 * 0.20) / 4
@@ -511,20 +532,20 @@ implication(s, "把「读数、可信度、过程查看、批量汇总」整合�
 # ============================================================================= S4 应用演示一（深色）
 s = prs.slides.add_slide(BLANK)
 add_bg(s, "bg_dark.jpg")
-header(s, "03  应用演示（一）", "智能读数：导入一条 CSV，即得可信 μ、质量结论与实时 3D 运动过程", 4, dark=True, title_size=26.0)
-shot_h = place_shot(s, "shot_predict.png", ML, 1.60, 7.02, 1600, 44, 1000)
+header(s, "03  应用演示（一）", "智能读数：一条 CSV 即得可信 μ、质量结论与 3D 运动过程", 4, dark=True)
+shot_h = place_shot(s, "shot_predict.png", ML, 1.60, 7.02)
 tb(s, ML, 1.60 + shot_h + 0.10, 7.02, 0.24,
-   f"桌面工作台 · 智能读数（样例 {DEMO['id']}：μ {DEMO['pred']}，质量可用，CSV 实时 3D 视口）", size=10.2, color=D_MUTED,
-   align=PP_ALIGN.CENTER, line_spacing=1.0)
+   f"桌面工作台 · 智能读数（样例 {DEMO['id']}：μ {DEMO['pred']}，{DEMO['verdict']}，CSV 实时 3D 视口）",
+   size=10.2, color=D_MUTED, align=PP_ALIGN.CENTER, line_spacing=1.0)
 # 右侧：3D 视口特写 + 三条说明
 vx, vy, vw = 7.98, 1.60, 4.63
-vh = place_shot(s, "shot_viewport.png", vx, vy, vw, 502, 26, 264)
-tb(s, vx, vy + vh + 0.08, vw, 0.24, "Blender Cycles 实时 3D 视口 · 位姿 / 轨迹 / 倒影随 CSV 更新",
+vh = place_shot(s, "shot_viewport.png", vx, vy, vw)
+tb(s, vx, vy + vh + 0.08, vw, 0.24, "CSV 实时 3D 视口 · 位姿 / 轨迹 / 拖尾 / 矢量随文件更新",
    size=10.0, color=D_MUTED, align=PP_ALIGN.CENTER, line_spacing=1.0)
 rows = [
     ("读数", f"集成 μ = {DEMO['pred']}（标签 {DEMO['label']}），4 个分量模型与误差对照", CYAN_LIGHT),
-    ("质量", f"风险概率 {DEMO['risk']} → 可用；自动诊断给出具体复核建议", GREEN_LIGHT),
-    ("交互", "点击视口播放 / 暂停，拖动进度条回看任意时间点", AMBER_LIGHT),
+    ("质量", f"风险概率 {DEMO['risk']} → {DEMO['verdict']}；自动诊断给出具体复核建议", GREEN_LIGHT),
+    ("交互", "播放 / 暂停、进度拖动、0.5×–2× 倍速回看，支持拖拽 CSV 直接导入", AMBER_LIGHT),
 ]
 ry = vy + vh + 0.40
 for lab, txt, col in rows:
@@ -539,19 +560,19 @@ s = prs.slides.add_slide(BLANK)
 add_bg(s, "bg_light.jpg")
 header(s, "04  应用演示（二）", "桌面工作台的其余页面：批量分析、数据总览与结果导出", 5)
 shot_w = 5.44
-sh = place_shot(s, "shot_batch.png", ML, 1.58, shot_w, 1600, 44, 1000)
-place_shot(s, "shot_overview.png", SW - MR - shot_w, 1.58, shot_w, 1600, 44, 1000)
+sh = place_shot(s, "shot_batch.png", ML, 1.58, shot_w)
+place_shot(s, "shot_overview.png", SW - MR - shot_w, 1.58, shot_w)
 tb(s, ML, 1.58 + sh + 0.08, shot_w, 0.24,
-   f"批量分析：{BUILTIN_SAMPLES} 条内置样例汇总、后台线程计算与 CSV 导出",
+   f"批量分析：{BUILTIN_SAMPLES} 条内置样例汇总、区间/OOD/基线列与子集导出",
    size=10.3, color=MUTED, align=PP_ALIGN.CENTER, line_spacing=1.0)
 tb(s, SW - MR - shot_w, 1.58 + sh + 0.08, shot_w, 0.24,
    f"数据总览：{_int(D.get('unique_waveforms'))} 条独立波形、μ 分布与实验族构成",
    size=10.3, color=MUTED, align=PP_ALIGN.CENTER, line_spacing=1.0)
 feats = [
-    ("批量分析", f"最多 {BATCH_MAX} 个 CSV 后台计算 μ、风险与判定\n双击行跳转复核，并支持汇总导出", TEAL),
+    ("批量分析", f"最多 {BATCH_MAX} 个 CSV 后台计算 μ、风险、区间与 OOD\n支持筛选排序、取消重试、双击复核与子集导出", TEAL),
     ("数据总览", f"μ 均值 {_f(D.get('mu', {}).get('mean'), 4)} · 中位 {_f(D.get('mu', {}).get('median'), 4)}\n"
                  f"{_int(D.get('quality_ok'))} 可用 / {_int(D.get('quality_review'))} 需复核 · {_int(D.get('families'))} 个实验族", STEEL),
-    ("结果导出", "单次导出 JSON 报告与运动学 CSV\n批量导出汇总表，便于归档分析", AMBER),
+    ("结果导出", "单次：JSON / HTML / Markdown 小报告\n批量：汇总与复核 / 失败子集 CSV", AMBER),
 ]
 fw = (CW - 2 * 0.22) / 3
 for i, (t, d, col) in enumerate(feats):
@@ -659,14 +680,15 @@ versions = [
     ("v2", f"规则管线历史版本 · OK {_int(LA.get('v2_OK'))} / {_int(LA.get('v2_unique_rows'))} 条",
      RGBColor(0xEE, 0xF3, 0xF7), MUTED, INK),
     ("APP", f"旧版应用导出 · 有效 {_int(LA.get('app_valid'))} 条", RGBColor(0xEE, 0xF3, 0xF7), MUTED, INK),
-    ("v5", f"核心重算 · {_int(D.get('mu_valid'))} 条 μ 有效（当前统一口径）", ICE2, TEAL, INK),
+    ("v5", f"核心重算 · {_int(D.get('mu_valid'))} 条 μ 有效（统一口径）", ICE2, TEAL, INK),
 ]
 vy = 1.98
 for tag, desc, bgc, fg, tcol in versions:
     rect(s, rx, vy, 5.29, 0.58, fill=bgc, line=TEAL if tag == "v5" else None, radius=0.09, line_w=1.0)
     pill(s, rx + 0.14, vy + 0.14, 0.62, 0.30, tag, WHITE if tag != "v5" else TEAL, fg if tag != "v5" else WHITE,
          line=RULE if tag != "v5" else None, size=10.2)
-    tb(s, rx + 0.92, vy, 4.15, 0.58, desc, size=11.6, bold=(tag == "v5"), color=tcol, anchor=MSO_ANCHOR.MIDDLE,
+    desc_w = 3.42 if tag == "v5" else 4.15
+    tb(s, rx + 0.92, vy, desc_w, 0.58, desc, size=11.6, bold=(tag == "v5"), color=tcol, anchor=MSO_ANCHOR.MIDDLE,
        line_spacing=1.0)
     if tag == "v5":
         pill(s, rx + 4.42, vy + 0.14, 0.72, 0.30, "采用", RGBColor(0xD7, 0xF2, 0xE9), GREEN, size=9.2)
@@ -704,7 +726,7 @@ rect(s, ML, 1.56, 7.52, 4.74, fill=WHITE, line=HAIR, radius=0.13)
 tb(s, ML + 0.24, 1.68, 6.9, 0.26,
    f"{_int(E1.get('n_models'))} 个模型 MAE 对比（5 折分组交叉验证，误差棒为折间标准差）", size=10.6, bold=True,
    color=MUTED, line_spacing=1.0)
-s.shapes.add_picture(str(ASSET / "e1_models.png"), Inches(ML + 0.18), Inches(1.94), width=Inches(7.16))
+s.shapes.add_picture(str(ASSET / "e1_models.png"), Inches(ML + 0.28), Inches(1.90), width=Inches(6.95))
 rx = 8.50
 phys = E1.get("physics_huber") or {}
 b0 = E1.get("b0_simple") or {}
@@ -770,7 +792,7 @@ for head, rest in e2_notes:
 label_line(s, 6.86, 1.58, 5.6, "E3 注意力定位消融（读数公式 μ = Σ αₜ·(Fₜ − b) / N 固定）")
 e3u, e3l, e3o = E3_ROWS
 _e3_vals = [e3u.get("r2"), e3l.get("r2"), e3o.get("r2")]
-_track_max = max([all(v is not None for v in _e3_vals) and max(abs(v) for v in _e3_vals) or 0.686, 1e-6])
+_track_max = max([all(v is not None for v in _e3_vals) and max(abs(v) for v in _e3_vals) or 1e-6, 1e-6])
 att = [
     ("均匀注意力（整段平均）", e3u.get("r2"), e3u.get("mae"), RGBColor(0x9D, 0xB4, 0xC6), "等价于物理基线"),
     ("PGAP-Net 学习注意力", e3l.get("r2"), e3l.get("mae"), TEAL, "弱监督定位稳态区间"),
@@ -850,8 +872,10 @@ rect(s, rx, 3.90, 4.95, 2.38, fill=WHITE, line=HAIR, radius=0.12)
 tb(s, rx + 0.20, 4.02, 3.0, 0.24, "解读与使用边界", size=11.0, bold=True, color=TEAL, line_spacing=1.0)
 qnotes = [
     f"{_bf1.get('model') or '—'} 正类 F1 最高 {_f(_bf1.get('value'), 3)}；"
-    f"{_bauc.get('model') or '—'} / {_bauc_ru.get('model') or '—'} 的 AUC 最高 {_f(_bauc.get('value'), 3)}。",
-    f"无监督 {_unsup.get('model') or '—'} 的 AUC 仅 {_f(_unsup.get('roc_auc'), 3)}：质量弱监督标签不可缺。",
+    f"{_bauc.get('model') or '—'} AUC 最高 {_f(_bauc.get('value'), 3)}"
+    f"（{_bauc_ru.get('model') or '—'} {_f(_bauc_ru.get('value'), 3)}）。",
+    f"无监督 {_unsup.get('model') or '—'} AUC 仅 {_f(_unsup.get('roc_auc'), 3)}；"
+    f"QualityCNN AUC {_f((E5.get('deep_quality') or {}).get('roc_auc'), 3)}。",
     f"可用样本 MAE {_f(EQ0.get('mae'), 4)} / R² {_f(EQ0.get('r2'), 3)}；"
     f"需复核 R² {_f(EQ1.get('r2'), 3, uni_minus=True)}。",
     "质量门定位为「人工复核前的风险提示」，标准偏严而非自动剔除。",
@@ -930,7 +954,7 @@ rows12 = [
     ("质量判断", "查看曲线与质量标记，逐条判断是否需复核", "质量风险概率 + 可用 / 建议复核 / 高风险 + 自动诊断建议", "质量诊断"),
     ("过程确认", "凭经验对照启停与异常，难以直观看到运动", "CSV 实时驱动 3D 运动视口（位姿 / 稳态轨迹 / 倒影）+ Blender 参考片", "3D 视口"),
     ("批量整理", "逐个文件抄录 μ 与质量标记，再汇总成表", f"一次最多 {BATCH_MAX} 个 CSV 后台汇总，可双击单文件复核，导出 CSV", "批量分析"),
-    ("结果归档", "截图、手抄或自行拼表，缺少统一结构", "单次导出 JSON 报告与运动学 CSV；批量导出汇总 CSV", "结果导出"),
+    ("结果归档", "截图、手抄或自行拼表，缺少统一结构", "单次导出 JSON / HTML / Markdown 小报告与运动学 CSV；批量导出汇总与子集 CSV", "结果导出"),
 ]
 ry = 1.94
 for stage, old, new, tag in rows12:
@@ -955,7 +979,7 @@ implication(s, f"模型的价值不仅体现在 MAE {_f(E1.get('best_mae'), 4)}�
 # ============================================================================= S13 结论（深色）
 s = prs.slides.add_slide(BLANK)
 add_bg(s, "bg_dark.jpg")
-header(s, "12  结论", "物理先验给出可信读数，桌面工作台解决研究流程问题", 13, dark=True, title_size=27.0)
+header(s, "12  结论", "物理先验给出可信读数，桌面工作台解决研究流程问题", 13, dark=True)
 concl = [
     ("01", "读数精度", _f(E1.get("best_mae"), 4),
      f"集成模型 MAE ± {_f(E1.get('best_mae_std'), 4)} · R² {_f(E1.get('best_r2'), 3)}；"
@@ -1026,7 +1050,7 @@ for lim, act, exp in limits:
        line_spacing=1.14)
     ry += 0.80
 tb(s, ML, 6.04, CW, 0.24,
-   "注：改进措施与报告第 5.3 节表 19 对应；3D 视口与参考影片均为名义位移重建演示，边界已在工作台「模型与说明」页标注。",
+   "注：改进措施与报告「改进建议」一节对应；3D 视口与参考影片均为名义位移重建演示，边界已在工作台「模型与说明」页标注。",
    size=10.2, color=MUTED, line_spacing=1.0)
 implication(s, "后续优先补充多金属多工况数据、引入物理约束、提升稳态定位与位移测量，再推进装置端部署。")
 
@@ -1044,7 +1068,7 @@ tb(s, ML + 1.06, 2.00, 4.9, 0.24, "匿名提交历史 · 不含成员姓名 / �
 deliverables = [
     ("代码与模型", f"02_代码/src：数据工程 / {_int(D.get('features'))} 维特征 / 经典与深度模型 / PGAP-Net / 桌面工作台 / 测试与打包", TEAL),
     ("数据与结果", f"{_int(D.get('unique_waveforms'))} 条去重波形 · {_int(D.get('features'))} 维特征 · 5 折 ONNX 模型 · E1–E6 指标与出版级图表", STEEL),
-    ("报告与 PPT", f"LaTeX 源码 + 36 页 PDF 报告 · {PPT_TOTAL_PAGES} 页汇报 PPT · 桌面截图与 Blender 3D 影帧", CYAN),
+    ("报告与 PPT", f"LaTeX 源码 + PDF 报告 · {PPT_TOTAL_PAGES} 页汇报 PPT · 四页桌面截图与 Blender 3D 影帧", CYAN),
     ("素材与许可", "Blender 影片 · Poly Haven HDRI / ambientCG PBR（CC0）· Inter 字体 · PyQt5 GPL 提示", AMBER),
     ("提交包", "提交/：署名版报告 PDF、LaTeX 源码包、代码压缩包与汇报 PPT（不进入公开仓库）", GREEN),
 ]
@@ -1064,18 +1088,16 @@ code_lines = [
     ("cd 02_代码", False),
     ("pip install -r requirements-app.txt", False),
     ("", False),
-    ("# 启动独立桌面应用（或双击 启动工作台.bat）", True),
-    ("dist\\FrictionLabAI\\FrictionLabAI.exe", False),
+    ("# 启动桌面应用（或双击 启动工作台.bat）", True),
     ("python src/desktop_app.py", False),
     ("", False),
-    ("# 全流程复现", True),
-    ("python src/data_build.py", False),
-    ("python src/models_classic.py", False),
-    ("python src/pgap_net.py", False),
-    ("python src/interpret.py", False),
-    ("python src/make_figures.py", False),
+    ("# 产物、报告与 PPT 一键复现", True),
+    ("python src/make_demo_example.py", False),
+    ("python src/make_screenshots.py", False),
+    ("python src/make_ppt_assets.py", False),
     ("python src/build_report_latex.py", False),
     ("python src/build_ppt.py", False),
+    ("python src/verify_consistency.py", False),
 ]
 items = []
 for cl, is_comment in code_lines:
@@ -1084,13 +1106,21 @@ for cl, is_comment in code_lines:
     else:
         items.append(dict(size=11.2, line_spacing=1.14, runs=[
             (cl, dict(font=MONO, color=RGBColor(0x6F, 0xB9, 0xD4) if is_comment else RGBColor(0xD8, 0xE8, 0xF4)))]))
-paras(s, tx + 0.24, 2.02, 5.02, 3.35, items)
+paras(s, tx + 0.24, 2.02, 5.02, 2.86, items)
 hline(s, tx + 0.24, 4.92, 4.98, color=RGBColor(0x28, 0x44, 0x5C), width=0.6)
 tb(s, tx + 0.24, 5.06, 5.0, 0.26, "✓  pytest 回归通过 · ONNX 推理已验证 · 独立 exe 可直接运行",
    size=9.8, bold=True, color=GREEN_LIGHT, line_spacing=1.0)
-tb(s, tx, 5.70, 5.46, 0.50,
-   "环境：Python 3.12 · PyQt5 5.15 · ONNX Runtime 1.20 · Blender 5.3 · PyTorch 2.14.1\n随机种子：42 / 2025 / 2026 ｜ 打包版 exe 约 389MB，可用 build_exe.py 重新生成",
-   size=9.9, color=MUTED, line_spacing=1.25)
+def _pkg_ver(pkg: str, default: str = "—") -> str:
+    try:
+        return md.version(pkg)
+    except Exception:
+        return default
+
+
+_env_line = (f"环境：Python 3.12 · PyQt5 {_pkg_ver('PyQt5', '5.15')} · "
+             f"ONNX {_pkg_ver('onnxruntime', '1.20')} · PyTorch {_pkg_ver('torch')}\n"
+             "Blender 5.3 ｜ 随机种子：42 / 2025 / 2026 ｜ 打包版 exe 约 389MB")
+tb(s, tx, 5.66, 5.46, 0.52, _env_line, size=9.7, color=MUTED, line_spacing=1.22)
 implication(s, "全部实验指标、图表与界面截图均由仓库脚本自动生成，支持从原始数据到报告 / PPT 的完整复现。")
 
 # ============================================================================= S16 结束页（深色）

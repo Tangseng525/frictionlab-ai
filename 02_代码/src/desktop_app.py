@@ -2475,10 +2475,31 @@ def main():
 def run_shot_sequence(app: QApplication, win: MainWindow, out_dir: Path):
     """自动逐页截图，用于验证界面与生成报告/PPT 截图（UI smoke test 亦复用）。"""
 
+    geo: dict = {}
+
+    def rel_rect(widget) -> list[float]:
+        """相对窗口的归一化控件几何，用于报告/PPT 按控件位置裁剪，避免写死像素坐标。"""
+        tl = widget.mapTo(win, widget.rect().topLeft())
+        ww = max(1, win.width())
+        hh = max(1, win.height())
+        return [round(tl.x() / ww, 6), round(tl.y() / hh, 6),
+                round(widget.width() / ww, 6), round(widget.height() / hh, 6)]
+
+    def flush_geo():
+        (out_dir / "shots_geometry.json").write_text(json.dumps(
+            {"reference_size": [win.width(), win.height()], "shots": geo}, ensure_ascii=False, indent=2),
+            encoding="utf-8")
+
     def grab(name):
         pm = win.grab()
         pm.save(str(out_dir / name), "PNG")
         print("[shot]", name, pm.width(), pm.height())
+        if name == "desktop_01_predict.png":
+            geo["01_智能读数.png"] = {
+                "viewport": rel_rect(win.predict_page.motion3d),
+                "wave": rel_rect(win.predict_page.wave),
+            }
+            flush_geo()
 
     def step0():
         win.predict_page.motion3d.seek(0.40)

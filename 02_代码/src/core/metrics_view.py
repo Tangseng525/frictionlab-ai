@@ -8,6 +8,8 @@
 - outputs/metrics/e1_all_models.csv
 - outputs/metrics/e5_quality_summary.csv
 - 可选：outputs/metrics/e3_attention_ablation.csv（E3 注意力消融，UI/PPT 需要）
+- 可选：outputs/metrics/e5_deep_quality_summary.csv（QualityCNN 3 种子汇总）
+- 可选：outputs/metrics/demo_example.json（样例 000 单次读数，报告/PPT/界面共用）
 """
 from __future__ import annotations
 
@@ -18,7 +20,7 @@ from typing import Any, Dict, List, Optional
 
 import pandas as pd
 
-from core.paths import OUT
+from core.paths import DATA, OUT
 
 # PPT 总页数：唯一来源（build_ppt.header 页码使用）
 PPT_TOTAL_PAGES = 16
@@ -80,8 +82,12 @@ def _e1_section(summary: Dict[str, Any], classic: Dict[str, Any],
             })
 
     def _find_model(name_part: str) -> Dict[str, Any]:
+        # 先精确匹配，避免 "Physics-Huber"/"GBR-Huber" 误命中名称更长的集成模型行
         for m in models:
-            if name_part.lower() in m["model"].lower():
+            if m["model"].strip().lower() == name_part.strip().lower():
+                return m
+        for m in models:
+            if m["model"].strip().lower().startswith(name_part.strip().lower()):
                 return m
         return {}
 
@@ -206,7 +212,7 @@ def _e4_section(summary: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _e5_section(summary: Dict[str, Any], e5_df: Optional[pd.DataFrame],
-                classic: Dict[str, Any]) -> Dict[str, Any]:
+                classic: Dict[str, Any], e5d_df: Optional[pd.DataFrame] = None) -> Dict[str, Any]:
     rows: List[Dict[str, Any]] = []
     if e5_df is not None:
         for _, r in e5_df.iterrows():
@@ -248,8 +254,21 @@ def _e5_section(summary: Dict[str, Any], e5_df: Optional[pd.DataFrame],
     supervised_aucs = [r["roc_auc"] for r in rows
                        if r.get("roc_auc") is not None and "isolation" not in r["model"].lower()
                        and "无监督" not in r["model"]]
+    deep_q = {}
+    if e5d_df is not None and len(e5d_df):
+        r = e5d_df.iloc[0]
+        deep_q = {
+            "model": str(r.get("model", "QualityCNN")),
+            "accuracy": _num(r.get("Accuracy_mean")),
+            "f1_pos": _num(r.get("F1_pos_mean")),
+            "f1_pos_std": _num(r.get("F1_pos_std")),
+            "roc_auc": _num(r.get("ROC_AUC_mean")),
+            "roc_auc_std": _num(r.get("ROC_AUC_std")),
+            "pr_auc": _num(r.get("PR_AUC_mean")),
+        }
     return {
         "rows": rows,
+        "deep_quality": deep_q,
         "best_f1": {"model": best_f1.get("model"), "value": best_f1.get("f1_pos")},
         "best_auc": {"model": best_auc.get("model"), "value": best_auc.get("roc_auc")},
         "best_auc_runner_up": {"model": runner_auc.get("model"), "value": runner_auc.get("roc_auc")},
@@ -274,6 +293,9 @@ def load_metrics_view(out_dir: Path | str | None = None) -> Dict[str, Any]:
     e5_p = out / "metrics" / "e5_quality_summary.csv"
     e3_p = out / "metrics" / "e3_attention_ablation.csv"
     cal_p = out / "metrics" / "uncertainty_calibration.json"
+    e5d_p = out / "metrics" / "e5_deep_quality_summary.csv"
+    demo_p = out / "metrics" / "demo_example.json"
+    feat_meta_p = DATA / "feature_meta.json"
 
     audit = _read_json(audit_p)
     summary = _read_json(summary_p)
@@ -282,6 +304,9 @@ def load_metrics_view(out_dir: Path | str | None = None) -> Dict[str, Any]:
     e5_df = _read_csv(e5_p)
     e3_df = _read_csv(e3_p)
     cal = _read_json(cal_p)
+    e5d_df = _read_csv(e5d_p)
+    demo_raw = _read_json(demo_p)
+    feat_meta = _read_json(feat_meta_p)
 
     missing = [str(p.relative_to(out)) for p in (audit_p, summary_p, classic_p, e1_p, e5_p) if not p.exists()]
     if not e3_p.exists():
@@ -304,6 +329,12 @@ def load_metrics_view(out_dir: Path | str | None = None) -> Dict[str, Any]:
     family_counts = audit.get("family_counts", {}) if isinstance(audit.get("family_counts"), dict) else {}
     dt_counts = audit.get("dt_counts", {}) if isinstance(audit.get("dt_counts"), dict) else {}
 
+    fcols = [str(c) for c in (feat_meta.get("columns") or [])]
+    inertia = [c for c in fcols if c.startswith(("acc_", "gyro_", "inertia_")) or c in ("w_acc_rms_max", "w_gyro_rms_max")]
+    context = [c for c in fcols if c.startswith(("meta_", "chan_", "temp_"))]
+    force = [c for c in fcols if c not in inertia and c not in context]
+    feature_groups = ([len(force), len(inertia), len(context)] if fcols else [58, 25, 13])
+
     data = {
         "raw_files": raw_files,
         "unique_waveforms": unique_waveforms,
@@ -315,6 +346,8 @@ def load_metrics_view(out_dir: Path | str | None = None) -> Dict[str, Any]:
         "quality_review": quality_review,
         "review_ratio": review_ratio,
         "features": _num(dsum.get("features")),
+        "feature_groups": feature_groups,
+        "feature_version": str(feat_meta.get("feature_version") or ""),
         "families": len(family_counts) if family_counts else None,
         "family_counts": family_counts,
         "dt_counts": dt_counts,
@@ -393,10 +426,11 @@ def load_metrics_view(out_dir: Path | str | None = None) -> Dict[str, Any]:
         "e2": _e2_section(summary),
         "e3": _e3_section(e3_df),
         "e4": _e4_section(summary),
-        "e5": _e5_section(summary, e5_df, classic),
+        "e5": _e5_section(summary, e5_df, classic, e5d_df),
         "attention": attention,
         "error_by_quality": err_q,
         "error_by_family": err_fam,
         "uncertainty": uncertainty,
+        "demo": demo_raw,
     }
     return view
