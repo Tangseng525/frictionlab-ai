@@ -211,7 +211,7 @@ T3 注意力 IoU & $\ge 0.35$ & 0.264 $\pm$ 0.168 & PGAP-Net 稳态注意力 \\
 \begin{itemize}[leftmargin=2em,itemsep=2pt]
   \item \textbf{数据约束}：原始 408 个 CSV 中 164 个为完全重复副本，且存在同名不同内容文件；三个版本标签口径差异显著，必须进行内容哈希去重与标签版本审计。
   \item \textbf{小样本约束}：去重后仅 229 条独立波形、$\mu$ 有效 227 条，且实验族分布不均（长程温度仅 2 条）；元数据缺失严重（v2-OK 212 条中 Ra 有效 83 条、转速有效 57 条）。因此需采用带物理先验的特征模型、轻量网络与分组交叉验证，避免复杂模型过拟合。
-  \item \textbf{计算与工程约束}：Windows 11 + Python 3.12 + PyTorch 2.14.1（CUDA 可用）+ scikit-learn 1.5.1 + PyQt5 5.15 + OpenCV 4.10 + Blender 5.3（Cycles OptiX GPU）；全部训练可在数分钟内完成，桌面工作台单次推理约 0.8 秒，满足课程演示与复现要求。
+  \item \textbf{计算与工程约束}：Windows 11 + Python 3.12 + PyTorch 2.14.1（CUDA 可用）+ scikit-learn 1.5.1 + PyQt5 5.15 + ONNX Runtime 1.20 + Blender 5.3（Cycles OptiX GPU）；全部训练可在数分钟内完成，桌面工作台单次推理约 0.8 秒，满足课程演示与复现要求。
 \end{itemize}
 综合来看，项目在数据、方法、算力与工程实现上均具备可行性。本文的主要贡献可归纳为四点：(1) 建立可复现的冰摩擦多通道时序数据工程，量化并公开三版标签差异；(2) 发现并验证“活跃段分位物理特征 + 稳健集成”在小样本下优于端到端深度模型；(3) 提出 PGAP-Net，用弱监督稳态注意力与无自由参数的物理读数层实现可解释 $\mu$ 预测，并通过 Oracle 消融定量揭示稳态定位瓶颈；(4) 构建质量门与交互工作台，将预测、可信度评估与可解释性整合为完整系统。
 
@@ -817,7 +817,7 @@ QualityCNN（深度） & 0.624 & 0.476 & 0.592 & 0.646 & 0.375 \\
 
 \textbf{物理指标、自动诊断与结果导出。}系统从特征中提取峰值牵引尺度 $\mu_{\text{peak}}$、自适应平台估计、平台变异系数、Hampel 尖峰比例与温度漂移，并结合采样间隔、活跃段占比、温度通道完整性、分量模型分歧与多段牵引事件生成分级诊断建议（正常 / 提示 / 高风险）。单次分析支持导出 JSON 报告（读数、质量风险、指标与诊断）与运动学 CSV，便于归档与二次分析。
 
-\textbf{工程实现、不确定性表达与验证。}桌面端采用 PyQt5 无边框窗口与自绘液态玻璃组件，模型由后台线程 \texttt{EngineLoader} 分步加载并更新启动进度；单样本读数与批量分析分别在独立工作线程（\texttt{PredictWorker} / \texttt{BatchWorker}）中执行并对推理引擎加锁，计算期间禁用相关控件并显示状态，避免界面卡顿与“点击无响应”。质量阈值（35\%/65\%）、自动诊断、近似 90\% 波动区间（由分组 OOF 残差 RMSE 0.0394/0.0501 与分量模型分歧启发式合成，界面注明非严格共形预测）与 OOD 提示集中于 \texttt{src/core/rules.py} 的单一实现，并在界面与 JSON 导出中给出。推理支持 PyTorch 与 ONNX Runtime 双后端（5 折 PGAP-Net 已导出 ONNX，最大绝对误差 $<10^{-6}$，无 PyTorch 的打包版与源码版结果一致）；仓库提供 13 项 pytest（规则单测、固定输入→固定输出回归、双后端一致性、标题栏与工具按钮点击、3D 视口素材与数据更新，以及 offscreen UI 冒烟）、\texttt{ruff} 静态检查与 GitHub Actions CI，并可由 PyInstaller 打包为含版本信息（2.1.0.0）、图标与首次运行引导的独立桌面应用；标题栏按钮通过接受按下事件避免被拖动区域吞掉点击，同时支持 Ctrl+O 导入、Ctrl+E 导出与 Ctrl+1..4 切换页面。
+\textbf{工程实现、不确定性表达与验证。}桌面端采用 PyQt5 无边框窗口与自绘液态玻璃组件，模型由后台线程 \texttt{EngineLoader} 分步加载并更新启动进度；单样本读数与批量分析分别在独立工作线程（\texttt{PredictWorker} / \texttt{BatchWorker}）中执行并对推理引擎加锁，计算期间禁用相关控件并显示状态，避免界面卡顿与“点击无响应”。质量阈值（35\%/65\%）、自动诊断、近似 90\% 波动区间（由分组 OOF 残差 RMSE 0.0394/0.0501 与分量模型分歧启发式合成，界面注明非严格共形预测）与 OOD 提示集中于 \texttt{src/core/rules.py} 的单一实现，并在界面与 JSON 导出中给出。推理支持 PyTorch 与 ONNX Runtime 双后端（5 折 PGAP-Net 已导出 ONNX，最大绝对误差 $<10^{-6}$，无 PyTorch 的打包版与源码版结果一致）；仓库提供 18 项 pytest（规则单测、固定输入→固定输出回归、双后端一致性、CSV 中英文/带单位/无表头解析、标题栏与工具按钮点击、3D 视口素材与数据更新，以及 offscreen UI 冒烟）、\texttt{ruff} 静态检查与 GitHub Actions CI，并可由 PyInstaller 打包为含版本信息（2.1.0.0）、图标与首次运行引导的独立桌面应用；标题栏按钮通过接受按下事件避免被拖动区域吞掉点击，同时支持 Ctrl+O 导入、Ctrl+E 导出与 Ctrl+1..4 切换页面；支持把 CSV 直接拖入窗口导入，后台推理期间 3D 视口显示加载提示，小窗口自动启用透明纵向滚动避免卡片压缩重叠。
 
 \begin{figure}[htbp]
   \centering
@@ -852,7 +852,7 @@ QualityCNN（深度） & 0.624 & 0.476 & 0.592 & 0.646 & 0.375 \\
   \item \textbf{数据与标签}：仅 229 条独立波形，实验族与金属/工况分布不均衡（长程温度仅 2 条）；元数据 Ra/转速缺失严重（有效数仅 83/212、57/212）；$\mu$ 标签由规则管线 v5 生成而非独立计量金标准，v2/APP/v5 三版本差异使标签存在约 0.02--0.04 的固有噪声。
   \item \textbf{模型}：深度时序模型在 227 条样本上明显弱于物理特征模型；PGAP-Net 的注意力弱监督来自 v5 稳态区间，虽在测试折上评估 IoU，但本质仍是对规则先验的蒸馏，并非完全无监督发现；其注意力定位精度（IoU $\approx0.26$）与 Oracle（$R^2=0.686$）仍有差距。
   \item \textbf{评估与泛化}：分组 CV 与留一族外推表明模型在未见实验族（特别是速度族、组合(Z)）上泛化有限；质量分类 AUC 仅约 0.70--0.75，阈值与类权重仍有优化空间；受公开同口径数据缺失与时间限制，未做独立外部数据集验证。
-  \item \textbf{系统}：上传新 CSV 时的基线目前采用启发式估计，与 v5 基线存在一定偏差，可能影响未知文件的预测一致性；Blender 3D 影片为基于力累积与惯性微动的名义位移演示，不含真实位移编码器；桌面端已支持本地推理，但尚未接入实时采集、在线学习与装置端部署。
+  \item \textbf{系统}：上传新 CSV 时的基线目前采用启发式估计，与 v5 基线存在一定偏差，可能影响未知文件的预测一致性；3D 运动视口与 Blender 参考影片均为基于力累积与惯性微动的名义位移演示，不含真实位移编码器；历史表头解析器曾误判带序列号前缀的 Z 轴列，导致冻结模型训练特征中 az/gz 恒为 0，新解析器已修复并支持中英文、带单位与无表头列序，推理端暂按缺失处理保持分布一致，下一版重训启用 Z 轴；桌面端已支持本地推理与 CSV 拖拽导入，但尚未接入实时采集、在线学习与装置端部署。
 \end{itemize}
 
 % ============================== 第5章 ==============================
@@ -966,7 +966,7 @@ python src/build_report_latex.py    # 生成并编译本报告（默认匿名公
 \texttt{src/motion3d\_pane.py} & CSV 实时 3D 运动视口：Cycles 背景板/透明滑块/倒影 + 固定机位直线稳定滑行、实时阴影、辉光与冰尘 \\
 \texttt{src/blender\_scene.py, prepare\_blender\_motion.py} & Blender 5.3 场景脚本：视口素材（--mode viewport）与参考影片（Cycles OptiX，150 帧 720p） \\
 \texttt{src/make\_viewport\_assets.py, make\_ppt\_assets.py} & 视口素材后期（辉光/裁切/倒影/元数据）与 PPT 背景、截图、E1/E5/E6 定制图表 \\
-\texttt{src/core/, tests/, packaging/} & 共享规则与路径（core）、13 项 pytest（tests）、PyInstaller 打包与版本信息（packaging） \\
+\texttt{src/core/, tests/, packaging/} & 共享规则与路径（core）、18 项 pytest（tests）、PyInstaller 打包与版本信息（packaging） \\
 \texttt{src/legacy/streamlit\_app.py} & 归档的旧版 Streamlit 网页演示（诊断规则委托 core.rules） \\
 \texttt{src/build\_report\_latex.py} & LaTeX 报告生成与编译脚本（默认匿名公开版；--personal 生成署名提交版） \\
 \texttt{src/build\_ppt.py} & 汇报 PPT 生成脚本（默认匿名公开版；--personal 生成署名提交版） \\

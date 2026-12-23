@@ -24,8 +24,8 @@ from PyQt5.QtCore import (QEvent, QObject, QPointF, QRect, QRectF, QSize, QThrea
 from PyQt5.QtGui import (QBrush, QColor, QCursor, QDesktopServices, QFont, QIcon, QImage, QKeySequence,
                          QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPixmap, QRadialGradient)
 from PyQt5.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialog, QFileDialog, QFrame,
-                             QHBoxLayout, QHeaderView, QLabel, QMainWindow, QShortcut, QSizePolicy, QStackedWidget,
-                             QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+                             QHBoxLayout, QHeaderView, QLabel, QMainWindow, QScrollArea, QShortcut, QSizePolicy,
+                             QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 SRC = Path(__file__).resolve().parent
 if str(SRC) not in sys.path:
@@ -317,7 +317,36 @@ class PredictPage(QWidget):
 
     # ---------- UI 构建
     def _build(self):
-        root = QHBoxLayout(self)
+        # 小屏幕/小窗口时纵向滚动，避免右侧卡片被压缩重叠
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll.setAttribute(Qt.WA_TranslucentBackground, True)
+        scroll.viewport().setAutoFillBackground(False)
+        scroll.viewport().setAttribute(Qt.WA_TranslucentBackground, True)
+        scroll.setAutoFillBackground(False)
+        scroll.setStyleSheet(
+            "QScrollArea{background:transparent;border:none;}"
+            "QScrollArea > QWidget > QWidget{background:transparent;}"
+            "QScrollBar:vertical{background:transparent;width:8px;margin:2px 0;}"
+            "QScrollBar::handle:vertical{background:rgba(255,255,255,72);border-radius:4px;min-height:30px;}"
+            "QScrollBar::handle:vertical:hover{background:rgba(255,255,255,118);}"
+            "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}"
+            "QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical{background:transparent;}")
+        content = QWidget()
+        content.setAttribute(Qt.WA_TranslucentBackground, True)
+        content.setAutoFillBackground(False)
+        content.setStyleSheet("background: transparent;")
+        content.setMinimumHeight(704)
+        scroll.setWidget(content)
+        outer.addWidget(scroll)
+
+        root = QHBoxLayout(content)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(14)
 
@@ -340,6 +369,7 @@ class PredictPage(QWidget):
         self.spin.setToolTip("正压力 N（N）：默认 3.85 N（铁块 5×5×2 cm）；更换配重后按 m·g 修改")
         ctl.addWidget(self.spin)
         self.btn_import = PillButton("导入 CSV", "glass", height=38)
+        self.btn_import.setToolTip("导入力传感器 CSV（Ctrl+O）；也可直接把 CSV 文件拖入窗口")
         self.btn_import.clicked.connect(self.win.import_csv)
         ctl.addWidget(self.btn_import)
         left.addLayout(ctl)
@@ -371,11 +401,11 @@ class PredictPage(QWidget):
         vrow.addWidget(self.ood_pill)
         vrow.addStretch(1)
         side.addLayout(vrow)
-        self.sub_line = label("", 13, INK2, 500)
+        self.sub_line = label("", 13, INK2, 500, wrap=True)
         side.addWidget(self.sub_line)
-        self.ci_line = label("", 11.6, INK3, 500)
+        self.ci_line = label("", 11.6, INK3, 500, wrap=True)
         side.addWidget(self.ci_line)
-        self.meta_line = label("", 11.2, INK4, 500)
+        self.meta_line = label("", 11.2, INK4, 500, wrap=True)
         side.addWidget(self.meta_line)
         side.addStretch(1)
         res_row.addLayout(side, 1)
@@ -593,6 +623,8 @@ class PredictPage(QWidget):
 
     def _start_worker(self, raw, known_id, known_baseline, N, truth, source_label):
         self._set_busy(True)
+        hint = "正在加载样例 · 重建 3D 运动…" if truth else "正在解析 CSV · 重建 3D 运动…"
+        self.motion3d.set_pending(hint)
         w = PredictWorker(self.eng, raw, known_id, known_baseline, N,
                           meta={"raw": raw, "truth": truth, "source_label": source_label, "N": float(N)}, parent=self)
         w.done.connect(self._on_worker_done)
@@ -609,6 +641,7 @@ class PredictPage(QWidget):
     def _on_worker_failed(self, msg: str):
         self._worker = None
         self._set_busy(False)
+        self.motion3d.clear_pending()
         self.win.set_status("计算失败")
         self.win.toast.show_msg("推理失败：" + msg[:60])
 
@@ -688,8 +721,12 @@ class PredictPage(QWidget):
         self.diag_count.setText("正常" if nwarn == 0 else f"{nwarn} 项提示")
         # 3D 运动重建随当前 CSV 的运动学实时更新（非固定影片）
         sid_label = ("样例 " + truth["id"]) if truth else source_label[:20]
-        self.motion3d.set_data(raw, res["baseline"], float(N_val), res.get("alpha"), sample_label=sid_label)
-        self.film_chip.setText("CSV 实时驱动 · " + sid_label)
+        ok3d = self.motion3d.set_data(raw, res["baseline"], float(N_val), res.get("alpha"), sample_label=sid_label)
+        if ok3d:
+            self.film_chip.setText("CSV 实时驱动 · " + sid_label)
+        else:
+            self.film_chip.setText("3D 重建失败 · 有效点不足")
+            self.win.toast.show_msg("3D 重建失败：CSV 有效采样点不足（读数仍已计算）")
         self.film_chip._recalc()
         self._tick_time()
         self.win.set_status(f"模型就绪 · {source_label}")
@@ -730,7 +767,7 @@ class PredictPage(QWidget):
             "label": None if self.current_label is None else {"mu": self.current_label, "quality_label": self.current_qtruth},
             "motion_summary": {k: float(v) if isinstance(v, (int, float, np.floating, np.integer)) else v
                                for k, v in self.current_minfo.items() if k != "motion"},
-            "note": "μ 为基于多通道力传感时序的智能读数；3D 影片为名义位移重建演示，不是真实位移计量。",
+            "note": "μ 为基于多通道力传感时序的智能读数；3D 运动视口为名义位移重建演示，不是真实位移计量。",
         }
 
 
@@ -1208,7 +1245,8 @@ class MainWindow(QWidget):
         icon_file = UI_DIR.parent / "icons" / "logo_sm.png"
         if icon_file.exists():
             self.setWindowIcon(QIcon(str(icon_file)))
-        self.setMinimumSize(1180, 740)
+        self.setMinimumSize(1180, 660)
+        self.setAcceptDrops(True)
         self._bg_scaled: QPixmap | None = None
         self._bg_src = QPixmap(str(BACKDROP_PATH)) if BACKDROP_PATH.exists() else QPixmap()
         self._build_ui()
@@ -1220,7 +1258,7 @@ class MainWindow(QWidget):
         scr = QApplication.primaryScreen()
         avail = scr.availableGeometry() if scr else QRect(0, 0, 1440, 900)
         w = min(1440, max(1180, avail.width() - 48))
-        h = min(900, max(740, avail.height() - 60))
+        h = min(900, max(660, avail.height() - 60))
         self.resize(w, h)
         self.move(avail.x() + (avail.width() - w) // 2, avail.y() + (avail.height() - h) // 2)
 
@@ -1248,7 +1286,7 @@ class MainWindow(QWidget):
         self.status_pill = Pill("● 模型加载中…", None, size=11.2, height=30, pad_h=13)
         hl.addWidget(self.status_pill)
         hl.addSpacing(4)
-        self.tool_import = IconToolButton("plus", "导入 CSV（Ctrl+O）")
+        self.tool_import = IconToolButton("plus", "导入 CSV（Ctrl+O / 可直接拖入窗口）")
         self.tool_export = IconToolButton("download", "导出当前读数 JSON（Ctrl+E）")
         self.tool_info = IconToolButton("info", "模型与说明")
         self.tool_import.clicked.connect(self.import_csv)
@@ -1378,7 +1416,14 @@ class MainWindow(QWidget):
         fp, _ = QFileDialog.getOpenFileName(self, "导入力传感器 CSV", str(Path.home()), "CSV 文件 (*.csv)")
         if not fp:
             return
+        self.import_csv_path(fp)
+
+    def import_csv_path(self, fp: str | Path):
+        """从任意路径导入 CSV（文件对话框与拖拽共用）。"""
         p = Path(fp)
+        if not p.exists():
+            self.toast.show_msg("文件不存在：" + p.name)
+            return
         try:
             raw = read_sensor_csv_bytes(p.read_bytes(), source=p.name)
         except Exception as e:
@@ -1387,7 +1432,23 @@ class MainWindow(QWidget):
             return
         self.show_page(0)
         self.predict_page.predict_uploaded(raw, p.name, float(self.predict_page.spin.value()))
-        self.toast.show_msg(f"已读取 {p.name} 并完成本地推理")
+        self.toast.show_msg(f"已读取 {p.name}，正在后台推理并重建 3D…")
+
+    def dragEnterEvent(self, e):
+        md = e.mimeData()
+        if md.hasUrls() and any(u.toLocalFile().lower().endswith(".csv") for u in md.urls()):
+            e.acceptProposedAction()
+        else:
+            e.ignore()
+
+    def dropEvent(self, e):
+        for u in e.mimeData().urls():
+            fp = u.toLocalFile()
+            if fp.lower().endswith(".csv"):
+                self.import_csv_path(fp)
+                e.acceptProposedAction()
+                return
+        e.ignore()
 
     def export_json(self):
         payload = self.predict_page.snapshot_payload()

@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you reference this course project, please cite it as below."
+title: "FrictionLab AI: Physics-Informed Friction Coefficient Prediction and Signal Quality Assessment for Ice-Metal Sliding"
+abstract: "A complete multi-task learning and local desktop workbench that turns multi-channel force-sensor CSV recordings from an ice-metal friction experiment into trustworthy friction coefficient readings, quality verdicts, interpretable steady-state attention and CSV-driven 3D motion visualization."
+type: software
+authors:
+  - name: "FrictionLab AI Project Team"
+version: "2.1.0"
+date-released: "2026-12-23"
+license: "GPL-3.0-or-later"
+repository-code: "https://github.com/Tangseng525/frictionlab-ai"
+keywords:
+  - ice-metal friction
+  - physics-informed machine learning
+  - time series
+  - quality assessment
+  - interpretability
+  - PyQt5
+  - ONNX Runtime
+  - Blender

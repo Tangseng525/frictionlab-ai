@@ -959,7 +959,7 @@ for cl, is_comment in code_lines:
             (cl, dict(font=MONO, color=RGBColor(0x6F, 0xB9, 0xD4) if is_comment else RGBColor(0xD8, 0xE8, 0xF4)))]))
 paras(s, tx + 0.24, 2.02, 5.02, 3.35, items)
 hline(s, tx + 0.24, 4.92, 4.98, color=RGBColor(0x28, 0x44, 0x5C), width=0.6)
-tb(s, tx + 0.24, 5.06, 5.0, 0.26, "✓  pytest 13 项通过 · ONNX 推理已验证 · 独立 exe 可直接运行",
+tb(s, tx + 0.24, 5.06, 5.0, 0.26, "✓  pytest 18 项通过 · ONNX 推理已验证 · 独立 exe 可直接运行",
    size=9.8, bold=True, color=GREEN_LIGHT, line_spacing=1.0)
 tb(s, tx, 5.70, 5.46, 0.50,
    "环境：Python 3.12 · PyQt5 5.15 · ONNX Runtime 1.20 · Blender 5.3 · PyTorch 2.14.1\n随机种子：42 / 2025 / 2026 ｜ 打包版 exe 约 389MB，可用 build_exe.py 重新生成",
@@ -986,6 +986,27 @@ tb(s, 3.10, 5.30, SW - 6.20, 0.66,
    "github.com/Tangseng525/frictionlab-ai  ｜  Windows 独立桌面应用 · 启动工作台.bat",
    size=10.8, bold=True, color=RGBColor(0xC4, 0xE4, 0xF2), font=NUM, align=PP_ALIGN.CENTER,
    anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.0)
+
+SPEAKER_NOTES = [
+    "开场：FrictionLab AI 面向冰-金属摩擦实验的多通道力传感时序，把一条 CSV 转化为可信读数、质量结论、过程解释与可批量归档的结果。",
+    "问题：408 个原始 CSV 去重后只有 229 条独立波形，v2 与 APP 标签相关性仅 0.661，29.3% 的样本需复核；读数、复核与整理高度依赖人工。",
+    "方案：一条 CSV 同时进入物理集成、PGAP-Net 与可解释规则，输出读数、质量、3D 运动视口与批量导出，覆盖从采集后到归档的完整环节。",
+    "演示智能读数页：导入 CSV 后后台推理并即时重建 3D 视口；视口按当前 CSV 的推进曲线直线滑行，可点击播放/暂停、拖动回看任意时刻。",
+    "演示其余页面：批量分析支持最多 30 个 CSV 后台计算与双击复核；数据总览呈现 229 条波形与质量构成；结果可导出 JSON 报告与 CSV。",
+    "说明输出从哪来：经典/物理集成负责 μ 主读数，PGAP-Net 负责稳态注意力与质量头，规则引擎负责诊断与阈值；3D 与诊断不冒充模型预测。",
+    "数据基础：SHA256 去重把 408 条降到 229 条；三版标签审计后统一采用 v5 核心重算口径；96 维特征由力 58、惯性 25、上下文 13 组成。",
+    "主结果：物理特征集成 MAE 0.0291、R² 0.627，质量可用样本 R² 0.718；优于全段均值基线 0.0512 与最优端到端深度模型 0.0371。",
+    "消融：仅 58 维力特征已优于 96 维全特征；读数公式固定时，仅改变注意力区间 R² 从 0.020 升到 0.307，Oracle 上界 0.686，稳态定位是核心瓶颈。",
+    "质量评估：LogisticRegression 正类 F1 0.545，RandomForest/ExtraTrees AUC 约 0.75，无监督对照仅 0.571；质量门定位为人工复核前的风险提示。",
+    "泛化与误差：随机与分组 KFold 几乎一致，重复泄漏受控；留一族外推中速度族 R² 仅 0.007，误差集中在低质量与高摩擦系数区间。",
+    "价值对照：把单次读数、质量判断、过程确认、批量整理与归档五步合并到一个工作台，减少规则脚本切换与人工抄录成本。",
+    "结论：物理先验带来可信读数与质量判断，桌面工作台把数据审计、建模、可解释性、3D 视口与批量流程串成可复现闭环。",
+    "局限与改进：样本仅 229 条、标签由规则管线生成、注意力 IoU 仅 0.264、质量门尚不足以自动剔除、3D 为名义位移重建；后续补数据、引入物理本构并升级测量。",
+    "复现与交付：公开仓库为匿名提交历史，包含数据、模型、ONNX、测试与打包脚本；一条命令启动桌面端，按脚本顺序可完整复现报告与 PPT。",
+    "结束：感谢聆听，欢迎提问与交流。",
+]
+for slide, note in zip(prs.slides, SPEAKER_NOTES):
+    slide.notes_slide.notes_text_frame.text = note
 
 cp = prs.core_properties
 cp.author = "FrictionLab AI"

@@ -140,7 +140,13 @@ class InferenceEngine:
         else:
             b = estimate_baseline(raw["F"].astype(float), dt)
         label = pd.Series({"基线F_N": b, "正压力N": N, "稳态起点_s": np.nan, "稳态终点_s": np.nan})
-        win, chm, val, _, feats, scal = process_one(raw, label)
+        # 兼容已发布模型：历史特征表构建时 Z 轴表头受传感器序列号前缀影响未解析成功，
+        # 训练特征中 az/gz 恒为缺失（置 0）。解析器已修复，但冻结模型仍按缺失处理 Z 轴，
+        # 保证推理与训练特征分布一致；下一版重训后再启用 Z 轴通道。
+        raw_model = dict(raw)
+        raw_model["az"] = np.full(len(raw["t"]), np.nan, dtype=float)
+        raw_model["gz"] = np.full(len(raw["t"]), np.nan, dtype=float)
+        win, chm, val, _, feats, scal = process_one(raw_model, label)
 
         if known_id is not None and known_id in set(self.feat_df["id"]):
             frow = self.feat_df.loc[self.feat_df["id"] == known_id, self.feature_cols].iloc[0].astype(float)

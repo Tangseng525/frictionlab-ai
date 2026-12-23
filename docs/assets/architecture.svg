@@ -94,6 +94,6 @@
     <!-- 底部交付层 -->
     <rect x="48" y="524" width="1304" height="58" rx="16" fill="#0B2338" stroke="#2B4B66"/>
     <text x="76" y="560" fill="#FFFFFF" font-size="15" font-weight="700">交付形态</text>
-    <text x="170" y="560" fill="#C2D6E6" font-size="14">PyQt5 液态玻璃桌面工作台 · ONNX Runtime 无 PyTorch 兜底 · PyInstaller 独立 exe（389MB）· pytest 13 项 · GitHub Actions CI · Blender Cycles 离线素材</text>
+    <text x="170" y="560" fill="#C2D6E6" font-size="14">PyQt5 液态玻璃桌面工作台 · ONNX Runtime 无 PyTorch 兜底 · PyInstaller 独立 exe（389MB）· pytest 18 项 · GitHub Actions CI · Blender Cycles 离线素材</text>
   </g>
 </svg>

@@ -293,7 +293,7 @@ def build_tables(team: dict):
             [code("src/motion3d_pane.py"), "CSV 实时 3D 运动视口：Cycles 背景板/透明滑块/倒影 + 固定机位直线稳定滑行、实时阴影、辉光与冰尘"],
             [code("src/blender_scene.py, prepare_blender_motion.py"), "Blender 5.3 场景脚本：视口素材（--mode viewport）与参考影片（Cycles OptiX，150 帧 720p）"],
             [code("src/make_viewport_assets.py, make_ppt_assets.py"), "视口素材后期（辉光/裁切/倒影/元数据）与 PPT 背景、截图、E1/E5/E6 定制图表"],
-            [code("src/core/, tests/, packaging/"), "共享规则与路径（core）、13 项 pytest（tests）、PyInstaller 打包与版本信息（packaging）"],
+            [code("src/core/, tests/, packaging/"), "共享规则与路径（core）、18 项 pytest（tests）、PyInstaller 打包与版本信息（packaging）"],
             [code("src/legacy/streamlit_app.py"), "归档的旧版 Streamlit 网页演示（诊断规则委托 core.rules）"],
             [code("src/build_report_latex.py"), "LaTeX 报告生成与编译脚本（默认匿名公开版；--personal 生成署名提交版）"],
             [code("src/build_ppt.py"), "汇报 PPT 生成脚本（默认匿名公开版；--personal 生成署名提交版）"],

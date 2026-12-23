@@ -138,6 +138,8 @@ class Motion3DPane(QWidget):
         self.fps = 30.0
         self._clock = 0.0
         self._pressed = False
+        self.pending_text: str | None = None
+        self.error_text: str | None = None
 
         # ---------- 确定性氛围粒子 ----------
         rnd = random.Random(2026)
@@ -161,15 +163,28 @@ class Motion3DPane(QWidget):
         xp = np.pad(x, (pad, pad), mode="edge")
         return np.convolve(xp, np.ones(k) / k, mode="valid")[:len(x)]
 
+    def set_pending(self, text: str = "正在解析 CSV · 重建 3D 运动…"):
+        """推理/重建进行中：在视口上显示轻量加载提示。"""
+        self.pending_text = text
+        self.error_text = None
+        self.update()
+
+    def clear_pending(self):
+        self.pending_text = None
+        self.update()
+
     def set_data(self, raw: dict, baseline: float, normal_force: float = 3.85, alpha=None,
-                 sample_label: str = "样例"):
+                 sample_label: str = "样例") -> bool:
         from motion3d import reconstruct_motion
+        self.pending_text = None
+        self.error_text = None
         try:
             m = reconstruct_motion(raw, float(baseline), normal_force=float(normal_force), n_frames=self.n_frames)
         except Exception:
             self.loaded = False
+            self.error_text = "无法重建 3D：CSV 有效采样点不足"
             self.update()
-            return
+            return False
         t = np.asarray(m["t"], dtype=float)
         prog = np.asarray(m["progress"], dtype=float)
         pmin, pmax = float(np.nanmin(prog)), float(np.nanmax(prog))
@@ -207,6 +222,7 @@ class Motion3DPane(QWidget):
         self.frame = 0.0
         self.set_playing(True)
         self.update()
+        return True
 
     def set_playing(self, playing: bool):
         self.playing = bool(playing) and self.loaded
@@ -310,9 +326,10 @@ class Motion3DPane(QWidget):
             bg.setColorAt(0.55, QColor(10, 42, 62))
             bg.setColorAt(1.0, QColor(8, 26, 42))
             p.fillRect(QRectF(0, 0, w, h), QBrush(bg))
-            p.setPen(QColor(255, 255, 255, 190))
-            p.setFont(_font(12.2, 500))
-            p.drawText(QRectF(0, 0, w, h), Qt.AlignCenter, "等待当前 CSV 的运动学重建…")
+            msg = self.pending_text or self.error_text or "等待当前 CSV 的运动学重建…"
+            p.setPen(QColor(255, 196, 204, 235) if self.error_text else QColor(255, 255, 255, 200))
+            p.setFont(_font(12.0, 500))
+            p.drawText(QRectF(12, 0, w - 24, h), Qt.AlignCenter, msg)
             p.end()
             return
 
@@ -642,6 +659,17 @@ class Motion3DPane(QWidget):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(255, 255, 255, 242))
             p.drawPath(tri)
+
+        # 重建中的居中提示（保留上一帧画面作为背景，避免白屏跳动）
+        if self.pending_text:
+            tw = min(w - 24.0, 214.0)
+            pr = QRectF((w - tw) / 2.0, h / 2.0 - 15.0, tw, 30.0)
+            p.setPen(QPen(QColor(255, 255, 255, 48), 0.9))
+            p.setBrush(QColor(4, 18, 30, 184))
+            p.drawRoundedRect(pr, 15.0, 15.0)
+            p.setPen(QColor(214, 244, 252, 240))
+            p.setFont(_font(10.4, 600))
+            p.drawText(pr, Qt.AlignCenter, self.pending_text)
 
         # 卡片描边高光
         p.setClipping(False)
