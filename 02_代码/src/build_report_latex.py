@@ -24,6 +24,10 @@ SHOT = HW / "06_截图"
 SUBMIT = HW / "提交"
 TEMPLATE = Path(__file__).resolve().parent / "report_template.tex"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core.metrics_view import load_metrics_view  # noqa: E402
+from core.preprocess import (QUALITY_CV_THR, QUALITY_N_STEADY_THR, QUALITY_SPIKE_THR,  # noqa: E402
+                             WIN_LEN)
+from core.rules import RISK_HIGH, RISK_LOW, load_ensemble_weights  # noqa: E402
 from team_config import load_team  # noqa: E402
 LFIG.mkdir(parents=True, exist_ok=True)
 
@@ -120,42 +124,90 @@ def build_tables(team: dict):
     by_q = pd.DataFrame(summ["error_by_quality"])
     by_fam = pd.DataFrame(summ["error_by_family"])
     iou = pd.read_csv(MET / "e6_attention_iou.csv")
+    M = load_metrics_view(OUT)
+    D = M.get("data", {})
+    LA = M.get("label_audit", {})
+    best_f1_row = e5.loc[e5["F1_pos_mean"].idxmax()]
+    best_auc_row = e5.loc[e5["ROC_AUC_mean"].idxmax()]
+    q_rows = by_q.set_index("quality_label") if "quality_label" in by_q.columns else pd.DataFrame()
+    q_ok_r2 = float(q_rows.loc[0, "R2"]) if (not q_rows.empty and 0 in q_rows.index) else None
+    n_ok = int(D["quality_ok"]) if D.get("quality_ok") is not None else int((ds["quality_label"] == 0).sum())
+    n_review = int(D["quality_review"]) if D.get("quality_review") is not None else int((ds["quality_label"] == 1).sum())
+    ratio_txt = f"{(D['review_ratio'] * 100):.1f}" if D.get("review_ratio") is not None else (
+        f"{n_review / max(n_ok + n_review, 1) * 100:.1f}")
+    raw_n = D.get("raw_files")
+    uniq_records = D.get("unique_records")
+    uniq_wave = D.get("unique_waveforms")
+    exact_dup = D.get("exact_duplicate_rows")
+    mu_valid_n = D.get("mu_valid")
+    feat_n = D.get("features")
+    fam_n = D.get("families")
+    dtc = D.get("dt_counts", {}) or {}
+    w = load_ensemble_weights()
+    w_ph, w_gb = float(w["physics_huber"]), float(w["gbr_huber"])
+    la_v2_ok = LA.get("v2_OK")
+    la_v2_unique = LA.get("v2_unique_rows")
+    la_app_valid = LA.get("app_valid")
+    v2_ok_txt = (f"OK {int(la_v2_ok)}（{float(la_v2_ok) / float(la_v2_unique) * 100:.1f}\\%）"
+                 if la_v2_ok is not None and la_v2_unique else "OK 212（86.9\\%）")
+    app_valid_txt = (f"$\\mu$ 在范围内 {int(la_app_valid)}（{float(la_app_valid) / float(la_v2_unique) * 100:.1f}\\%）"
+                     if la_app_valid is not None and la_v2_unique else "$\\mu$ 在范围内 185（75.8\\%）")
 
     T = {}
+    T["QC_CV_THR"] = f"{QUALITY_CV_THR:.2f}"
+    T["QC_SPIKE_THR"] = f"{QUALITY_SPIKE_THR:.2f}"
+    T["QC_N_STEADY_THR"] = str(int(QUALITY_N_STEADY_THR))
+    T["RISK_LOW_PCT"] = f"{RISK_LOW * 100:.0f}"
+    T["RISK_HIGH_PCT"] = f"{RISK_HIGH * 100:.0f}"
     T["TABLE_TEAM"] = team_block(team)[2]
     T["TABLE_TASKS"] = table(
         "任务矩阵定义（T1 主回归 + T2 辅助质量分类 + T3 可解释分析）", "tab:tasks", "@{}cp{2.6cm}p{4.3cm}p{3.0cm}p{2.9cm}@{}",
         ["编号", "任务", "输入", "输出 / 标签", "评估指标"], [
             ["T1（主）", "摩擦系数 $\\mu$ 回归", "8 通道$\\times$192 点时序 + 13 维上下文（或 96 维特征）", "连续 $\\mu$；v5 核心重算标签", "MAE、RMSE、$R^2$、MAPE、Spearman"],
-            ["T2（辅）", "信号质量判别", "同一段多通道时序 / 特征", "可用 / 需复核概率；162 vs 67", "Accuracy、F1、ROC-AUC、PR-AUC"],
+            ["T2（辅）", "信号质量判别", "同一段多通道时序 / 特征", f"可用 / 需复核概率；{n_ok} vs {n_review}", "Accuracy、F1、ROC-AUC、PR-AUC"],
             ["T3（解释）", "注意力与误差分析", "训练后模型、注意力权重、特征", "注意力区间 vs v5 稳态 IoU；分族误差", "IoU、中心偏差、Spearman"],
         ], size="\\footnotesize", wide=False)
     T["TABLE_TARGETS"] = table(
         "可衡量目标与实测结果对照", "tab:targets", "@{}lccc@{}",
         ["指标", "立项参考目标", "实测结果（5 折分组 CV，均值$\\pm$标准差）", "说明"], [
             ["T1 MAE", "$\\le 0.015$", f"{summ['e1_best_mae']:.4f} $\\pm$ {summ['e1_best_mae_std']:.4f}", "最优集成模型"],
-            ["T1 $R^2$", "$\\ge 0.90$", f"{summ['e1_best_r2']:.3f} $\\pm$ {summ['e1_best_r2_std']:.3f}", "质量可用子集 $R^2=0.718$"],
-            ["T2 正类 F1", "$\\ge 0.70$", f"{e5['F1_pos_mean'].max():.3f}", "逻辑回归最优"],
-            ["T2 ROC-AUC", "$\\ge 0.90$", f"{e5['ROC_AUC_mean'].max():.3f}", "ExtraTrees 最优"],
+            ["T1 $R^2$", "$\\ge 0.90$", f"{summ['e1_best_r2']:.3f} $\\pm$ {summ['e1_best_r2_std']:.3f}",
+             f"质量可用子集 $R^2={q_ok_r2:.3f}$" if q_ok_r2 is not None else "质量可用子集"],
+            ["T2 正类 F1", "$\\ge 0.70$", f"{e5['F1_pos_mean'].max():.3f}",
+             f"{best_f1_row['model']} 最优（argmax F1_pos）"],
+            ["T2 ROC-AUC", "$\\ge 0.90$", f"{e5['ROC_AUC_mean'].max():.3f}",
+             f"{best_auc_row['model']} 最优（argmax ROC_AUC）"],
             ["T3 注意力 IoU", "$\\ge 0.35$", f"{iou['iou'].mean():.3f} $\\pm$ {iou['iou'].std():.3f}", "PGAP-Net 稳态注意力"],
         ], size="\\small")
     mu_stats = audit["mu_stats"]
     T["TABLE_DATASET"] = table(
-        "清洗后数据集统计汇总（SHA256 去重后 229 条独立波形）", "tab:dataset", "@{}lcc@{}",
+        f"清洗后数据集统计汇总（SHA256 去重后 {int(uniq_wave) if uniq_wave is not None else 229} 条独立波形）",
+        "tab:dataset", "@{}lcc@{}",
         ["统计项", "数值", "说明"], [
-            ["原始 CSV", "408", "含重复副本与同名不同内容文件"],
-            ["结果行去重 / 内容哈希去重", "244 / 229", "删除 164 条完全重复行"],
-            ["$\\mu$ 有效 / 质量可用 / 需复核", "227 / 162 / 67", "需复核占 29.3\\%"],
-            ["实验族", "10", "粗糙度重复、压强$\\times$温度、速度、组合等"],
-            ["采样间隔 0.1 / 0.2 / 1.0 s", "183 / 41 / 5", "重采样统一到 192 点"],
+            ["原始 CSV", f"{int(raw_n) if raw_n is not None else '—'}", "含重复副本与同名不同内容文件"],
+            ["结果行去重 / 内容哈希去重",
+             f"{int(uniq_records) if uniq_records is not None else '—'} / "
+             f"{int(uniq_wave) if uniq_wave is not None else '—'}",
+             f"删除 {int(exact_dup) if exact_dup is not None else '—'} 条完全重复行"],
+            ["$\\mu$ 有效 / 质量可用 / 需复核",
+             f"{int(mu_valid_n) if mu_valid_n is not None else '—'} / {n_ok} / {n_review}",
+             f"需复核占 {ratio_txt}\\%"],
+            ["实验族", f"{int(fam_n) if fam_n is not None else len(audit.get('family_counts', {}))}",
+             "粗糙度重复、压强$\\times$温度、速度、组合等"],
+            ["采样间隔 0.1 / 0.2 / 1.0 s",
+             f"{dtc.get('0.1', '—')} / {dtc.get('0.2', '—')} / {dtc.get('1.0', '—')}",
+             f"重采样统一到 {WIN_LEN} 点"],
             ["$\\mu$ 均值 / 标准差 / 中位数", f"{mu_stats['mean']:.4f} / {mu_stats['std']:.4f} / {mu_stats['50%']:.4f}", f"范围 {mu_stats['min']:.3f} -- {mu_stats['max']:.3f}"],
-            ["特征维度", "96", "力 58 + 惯性 25 + 上下文 13"],
+            ["特征维度", f"{int(feat_n) if feat_n is not None else len(feats.columns) - 1}",
+             "力 58 + 惯性 25 + 上下文 13"],
         ], size="\\small")
     T["TABLE_LABELAUDIT"] = table(
         "三个标签版本的审计对照", "tab:labelaudit", "@{}p{3.7cm}cp{2.0cm}p{2.5cm}p{4.4cm}@{}",
         ["结果表", "生成时间", "唯一记录", "有效 / OK", "备注"], [
-            [code("_v2_all.csv"), "2026-11-10", "244", "OK 212（86.9\\%）", "严格质量标记（CV 偏高/尖峰偏多/稀疏采样/样本不足/无稳态段等）"],
-            [code("示例结果_全批.csv"), "2026-11-16", "244", "$\\mu$ 在范围内 185（75.8\\%）", "事件式选窗；质量标记多为信息性说明"],
+            [code("_v2_all.csv"), "2026-11-10", f"{int(la_v2_unique) if la_v2_unique is not None else '244'}",
+             v2_ok_txt, "严格质量标记（CV 偏高/尖峰偏多/稀疏采样/样本不足/无稳态段等）"],
+            [code("示例结果_全批.csv"), "2026-11-16", f"{int(la_v2_unique) if la_v2_unique is not None else '244'}",
+             app_valid_txt, "事件式选窗；质量标记多为信息性说明"],
             ["v5 核心重算（本文采用）", "2026-11-17", "244 / 229", "$\\mu$ 有效 242（405/408 行）", "检出能力提升；8 条唯一记录带缺陷标记"],
         ], size="\\footnotesize")
     T["TABLE_FEATURES"] = table(
@@ -177,7 +229,7 @@ def build_tables(team: dict):
             ["GBR-Huber", "n\\_estimators=300, lr=0.03, max\\_depth=2, subsample=0.9, loss=huber", "全特征稳健提升树"],
             ["MLP", "QuantileTransformer + (64,32), $\\alpha=10^{-2}$, early\\_stopping", "表格神经网络"],
             ["Physics-Huber", "HuberRegressor($\\epsilon=1.35,\\ \\alpha=10^{-3}$)，输入 $f_{act,q10}/q25/q50$", "本文物理先验模型（4 参数）"],
-            ["集成模型", "0.6$\\times$Physics-Huber + 0.4$\\times$GBR-Huber", "本文最优模型"],
+            ["集成模型", f"{w_ph:g}$\\times$Physics-Huber + {w_gb:g}$\\times$GBR-Huber", "本文最优模型"],
         ], size="\\footnotesize")
     T["TABLE_DEEPPARAMS"] = table(
         "深度时序模型结构与参数量", "tab:deepparams", "@{}p{2.0cm}p{9.9cm}c@{}",
@@ -293,7 +345,7 @@ def build_tables(team: dict):
             [code("src/motion3d_pane.py"), "CSV 实时 3D 运动视口：Cycles 背景板/透明滑块/倒影 + 固定机位直线稳定滑行、实时阴影、辉光与冰尘"],
             [code("src/blender_scene.py, prepare_blender_motion.py"), "Blender 5.3 场景脚本：视口素材（--mode viewport）与参考影片（Cycles OptiX，150 帧 720p）"],
             [code("src/make_viewport_assets.py, make_ppt_assets.py"), "视口素材后期（辉光/裁切/倒影/元数据）与 PPT 背景、截图、E1/E5/E6 定制图表"],
-            [code("src/core/, tests/, packaging/"), "共享规则与路径（core）、13 项 pytest（tests）、PyInstaller 打包与版本信息（packaging）"],
+            [code("src/core/, tests/, packaging/"), "共享规则/预处理/指标视图（core）、pytest 回归（tests）、PyInstaller 打包与版本信息（packaging）"],
             [code("src/legacy/streamlit_app.py"), "归档的旧版 Streamlit 网页演示（诊断规则委托 core.rules）"],
             [code("src/build_report_latex.py"), "LaTeX 报告生成与编译脚本（默认匿名公开版；--personal 生成署名提交版）"],
             [code("src/build_ppt.py"), "汇报 PPT 生成脚本（默认匿名公开版；--personal 生成署名提交版）"],
@@ -308,7 +360,8 @@ def build_tables(team: dict):
             ["操作系统 / Python", "Windows 11；Python 3.12（Anaconda）"],
             ["核心依赖", "torch 2.14.1（CUDA 可用）、onnxruntime 1.20.1、scikit-learn 1.5.1、pandas 2.2.2、numpy 1.26.4、scipy 1.13.1、matplotlib 3.9.2、plotly 5.24.1、PyQt5 5.15.10、joblib、python-docx、python-pptx；pytest 7.4.4、ruff、PyInstaller 6.22（独立打包）；Blender 5.3（Cycles OptiX GPU）用于参考影片渲染"],
             ["随机种子", "42、2025、2026（经典模型 3 seeds；深度模型 seed=42，折内 seed=42+fold）"],
-            ["数据版本", "原始 408 CSV；SHA256 去重 229 条；v5 标签重算文件 data/labels\\_v5.csv"],
+            ["数据版本", f"原始 {int(raw_n) if raw_n is not None else '—'} CSV；SHA256 去重 "
+                          f"{int(uniq_wave) if uniq_wave is not None else '—'} 条；v5 标签重算文件 data/labels\\_v5.csv"],
             ["输出与日志", "outputs/metrics/*.csv、outputs/predictions/*.csv/npz、outputs/models/*.joblib/pt、outputs/figures/*.png、outputs/audit/*.json"],
             ["复现差异", "GPU 非确定性算子可能使深度模型末位小数有微小波动；经典模型可完全复现"],
         ], size="\\footnotesize")

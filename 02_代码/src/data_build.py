@@ -2,8 +2,15 @@
 """数据工程：原始 CSV 去重、v5 标签对齐、重采样事件窗、特征提取与审计产物。
 
 用法：
-    python src/data_build.py                 # 若 data/raw 已存在则复用，否则从原始数据目录复制
-    python src/data_build.py --recompute-labels
+    python src/data_build.py                 # 复用现有 data/raw 与 labels_v5.csv，生成数据集/特征/审计
+    python src/data_build.py --recompute-labels  # 调用 friction_plain.exe 全量重算 v5 标签
+
+注意：以下步骤会改写 ``data/labels_v5.csv``：
+- 不带 ``--recompute-labels``：读取现有标签后对齐 ``id`` / ``file_name_local`` 并**重写**该文件（不改变 μ 等规则列口径）；
+- 带 ``--recompute-labels``：调用 v5 C 核心**全量重算并覆盖** ``data/labels_v5.csv``（需要原始竞赛程序）。
+
+解析失败的单条 CSV 会在审计 JSON 中显式记录（``parse_failure_count`` / ``parse_failures``），
+不再以零填充混入 dataset/features/windows。
 """
 from __future__ import annotations
 
@@ -21,7 +28,9 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from features import extract_features  # noqa: E402
+from core.preprocess import (FS, WIN_LEN, derive_quality, process_one,  # noqa: E402,F401
+                             QUALITY_CV_THR, QUALITY_SPIKE_THR, QUALITY_N_STEADY_THR)
+from features import FEATURE_VERSION  # noqa: E402
 from io_utils import read_sensor_csv  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]          # 02_代码
@@ -34,8 +43,7 @@ for d in (DATA, RAW, OUT, AUDIT, FIG):
     d.mkdir(parents=True, exist_ok=True)
 
 DEFAULT_SRC = Path(r"D:\大学生物理创新实验大赛（金属与冰的摩擦系数测量）\03_数据处理程序\03-04_修订版")
-WIN_LEN = 192  # 全记录时间归一化重采样点数（典型 20 s 记录 ≈ 10 Hz）
-FS = 10.0
+FEATURE_META_PATH = DATA / "feature_meta.json"
 
 
 def sha256_file(p: Path) -> str:
@@ -106,8 +114,8 @@ def run_v5_labels(src_root: Path, manifest: pd.DataFrame, recompute: bool = Fals
     if len(lab) != len(manifest):
         raise RuntimeError(f"标签行数 {len(lab)} != 清单行数 {len(manifest)}")
     lab = lab.reset_index(drop=True)
-    # 按输出行序与清单对齐，并用原始文件名做校验
-    out_names = [Path(str(p)).name for p in lab["相对路径"].astype(str)]
+    # 按输出行序与清单对齐，并用原始文件名做校验（v5 相对路径为 Windows 风格，跨平台取基名）
+    out_names = [str(p).replace("\\", "/").rsplit("/", 1)[-1] for p in lab["相对路径"].astype(str)]
     if out_names != manifest["source_name"].astype(str).tolist():
         # 行序不一致时按文件名+顺序匹配
         lab["_name"] = out_names
@@ -116,150 +124,20 @@ def run_v5_labels(src_root: Path, manifest: pd.DataFrame, recompute: bool = Fals
         manifest2["_rank"] = manifest2.groupby("source_name").cumcount()
         lab = manifest2[["id", "source_name", "_rank"]].merge(
             lab, left_on=["source_name", "_rank"], right_on=["_name", "_rank"], how="left")
+    if len(lab) != len(manifest):
+        raise RuntimeError(f"标签合并后行数 {len(lab)} != 清单行数 {len(manifest)}")
+    if not manifest["id"].is_unique:
+        raise RuntimeError("清单 id 不唯一")
     lab["id"] = manifest["id"].values
     lab["file_name_local"] = manifest["file_name"].values
+    if not lab["id"].is_unique:
+        raise RuntimeError("标签合并后 id 不唯一")
     lab.to_csv(labels_path, index=False, encoding="utf-8-sig")
     return lab
 
 
-def _robust_baseline(F: np.ndarray, dt: float) -> tuple:
-    """在力信号中找最平稳的 0.6 s 窗作为基线，返回 (baseline, noise_sigma)。"""
-    n = len(F)
-    win = max(3, int(round(0.6 / max(dt, 1e-6))))
-    win = min(win, n)
-    best_i, best_std = 0, float("inf")
-    for i in range(0, n - win + 1):
-        seg = F[i:i + win]
-        sd = float(np.std(seg, ddof=1)) if win > 1 else 0.0
-        if sd < best_std:
-            best_std, best_i = sd, i
-    seg = F[best_i:best_i + win]
-    b = float(np.median(seg))
-    mad = float(np.median(np.abs(seg - b)))
-    noise = 1.4826 * mad
-    if noise <= 1e-9:
-        noise = best_std if best_std > 0 else 1e-4
-    return b, noise
-
-
-def _interp_grid(vals: np.ndarray, t: np.ndarray, grid: np.ndarray, edge: str = "zero") -> np.ndarray:
-    ok = np.isfinite(vals)
-    if ok.sum() == 0:
-        return np.zeros_like(grid, dtype=np.float32)
-    v = vals[ok]
-    tt = t[ok]
-    if edge == "nearest":
-        return np.interp(grid, tt, v).astype(np.float32)
-    return np.interp(grid, tt, v, left=0.0, right=0.0).astype(np.float32)
-
-
-def process_one(raw: Dict[str, np.ndarray], label: pd.Series) -> tuple:
-    """单条记录：基线/符号归一化、全记录时间归一化重采样、稳态掩码、特征。
-
-    采用“整条记录 → 固定长度重采样”而非按起点裁剪：一条记录可能包含多次牵引，
-    整记录重采样可覆盖任意位置的稳态平台，避免事件起点误判导致平台落在窗外。
-    """
-    t = raw["t"].astype(np.float64)
-    F = raw["F"].astype(np.float64)
-    dt = float(np.median(np.diff(t)))
-    N = float(label.get("正压力N", 3.85))
-    if not np.isfinite(N) or N <= 0:
-        N = 3.85
-    b_auto, noise = _robust_baseline(F, dt)
-    noise = max(float(noise), 1e-4)  # 噪声下限，避免除零/极端 SNR
-    # 优先使用 v5 测量管线给出的基线（仅作信号预处理参数，不使用目标 μ 信息）
-    b = float(label.get("基线F_N", b_auto))
-    if not np.isfinite(b):
-        b = b_auto
-    dev = F - b
-    peak_idx = int(np.argmax(np.abs(dev)))
-    sign = 1.0 if dev[peak_idx] >= 0 else -1.0
-    y = sign * dev  # 扣基线并统一为正向拉力，单位 N
-
-    dur = float(t[-1] - t[0])
-    grid = t[0] + np.linspace(0.0, dur, WIN_LEN)
-    fs_eff = (WIN_LEN - 1) / max(dur, 1e-9)
-    valid = np.ones(WIN_LEN, dtype=np.float32)
-
-    window = {
-        "force": _interp_grid(y / N, t, grid, edge="zero"),
-        "ax": _interp_grid(raw["ax"], t, grid, edge="zero"),
-        "ay": _interp_grid(raw["ay"], t, grid, edge="zero"),
-        "az": _interp_grid(raw["az"], t, grid, edge="zero"),
-        "gx": _interp_grid(raw["gx"], t, grid, edge="zero"),
-        "gy": _interp_grid(raw["gy"], t, grid, edge="zero"),
-        "gz": _interp_grid(raw["gz"], t, grid, edge="zero"),
-        "temp": _interp_grid(raw["T"], t, grid, edge="nearest"),
-    }
-    ch_mask = np.array([
-        float(np.isfinite(raw["F"]).any()),
-        float(np.isfinite(raw["ax"]).any()), float(np.isfinite(raw["ay"]).any()), float(np.isfinite(raw["az"]).any()),
-        float(np.isfinite(raw["gx"]).any()), float(np.isfinite(raw["gy"]).any()), float(np.isfinite(raw["gz"]).any()),
-        float(np.isfinite(raw["T"]).any()),
-    ], dtype=np.float32)
-
-    # 仅用于评估的稳态区间掩码（不进入模型输入）
-    steady = np.zeros(WIN_LEN, dtype=np.uint8)
-    s0, s1 = label.get("稳态起点_s", np.nan), label.get("稳态终点_s", np.nan)
-    if np.isfinite(s0) and np.isfinite(s1) and s1 > s0:
-        steady[((grid >= s0 - 1e-9) & (grid <= s1 + 1e-9))] = 1
-
-    rec = {"raw": raw, "y": y, "N": N, "baseline": b, "noise": noise, "dt": dt,
-           "window": window, "fs_eff": fs_eff}
-    feats = extract_features(rec)
-
-    scalars = {
-        "dt": dt,
-        "n_points": int(len(t)),
-        "duration_s": dur,
-        "baseline_N": b,
-        "noise_N": noise,
-        "peak_time_s": float(t[peak_idx]),
-        "fs_eff": float(fs_eff),
-        "valid_frac": float(valid.mean()),
-        "steady_overlap": float(steady.sum() * (dur / max(WIN_LEN - 1, 1)) / max(s1 - s0, 1e-9)) if (np.isfinite(s0) and np.isfinite(s1) and s1 > s0) else 0.0,
-        "steady_mask_points": int(steady.sum()),
-    }
-    return window, ch_mask, valid, steady, feats, scalars
-
-
-def derive_quality(df: pd.DataFrame, cv_thr: float = 0.30, spike_thr: float = 0.03,
-                   n_steady_thr: int = 5) -> pd.DataFrame:
-    """基于 v5 测量结果构造“可用/需复核”弱监督标签。"""
-    flag = df["质量标记"].fillna("").astype(str)
-    defect_keys = ["CV偏高", "尖峰偏多", "稀疏采样", "样本不足", "无稳态段", "超出合理范围", "无效", "失败"]
-    defect = flag.apply(lambda s: any(k in s for k in defect_keys))
-    mu_valid = pd.to_numeric(df["摩擦系数mu"], errors="coerce").notna()
-    in_range = pd.to_numeric(df["mu在范围内"], errors="coerce").fillna(0) == 1
-    cv = pd.to_numeric(df["CV原始"], errors="coerce").fillna(0.0)
-    spike = pd.to_numeric(df["尖峰比例"], errors="coerce").fillna(0.0)
-    nsteady = pd.to_numeric(df["稳态样本数"], errors="coerce").fillna(0)
-    relaxed = pd.to_numeric(df["宽松稳态"], errors="coerce").fillna(0) == 1
-    reasons = []
-    for i in range(len(df)):
-        rs = []
-        if not mu_valid.iloc[i]:
-            rs.append("mu无效")
-        if not in_range.iloc[i]:
-            rs.append("mu超范围")
-        if defect.iloc[i]:
-            rs.append("缺陷:" + flag.iloc[i])
-        if bool(relaxed.iloc[i]):
-            rs.append("宽松稳态")
-        if cv.iloc[i] > cv_thr:
-            rs.append("CV偏高")
-        if spike.iloc[i] > spike_thr:
-            rs.append("尖峰偏多")
-        if nsteady.iloc[i] < n_steady_thr:
-            rs.append("稳态点少")
-        reasons.append(";".join(rs))
-    df = df.copy()
-    df["quality_label"] = (pd.Series(reasons) != "").astype(int)  # 1 = 需复核
-    df["quality_reason"] = reasons
-    return df
-
-
-def audit_and_figures(dataset: pd.DataFrame, manifest: pd.DataFrame, src_root: Path) -> None:
+def audit_and_figures(dataset: pd.DataFrame, manifest: pd.DataFrame, src_root: Path,
+                      parse_failures: list | None = None) -> None:
     """保存审计 JSON/CSV 与数据概览图（图 2-1/2-2 等）。"""
     import matplotlib
     matplotlib.use("Agg")
@@ -279,6 +157,8 @@ def audit_and_figures(dataset: pd.DataFrame, manifest: pd.DataFrame, src_root: P
         "family_counts": dataset["实验族"].value_counts().to_dict(),
         "dt_counts": {str(round(float(k), 3)): int(v) for k, v in pd.Series(dataset["dt"]).round(3).value_counts().items()},
         "steady_overlap_positive": int((dataset["steady_mask_points"] > 0).sum()),
+        "parse_failure_count": int(len(parse_failures or [])),
+        "parse_failures": list(parse_failures or []),
     }
     json.dump(stats, open(AUDIT / "data_audit.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     dataset.to_csv(AUDIT / "dataset_audit.csv", index=False, encoding="utf-8-sig")
@@ -371,41 +251,46 @@ def audit_and_figures(dataset: pd.DataFrame, manifest: pd.DataFrame, src_root: P
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(
+        description="生成 dataset/features/windows 与审计产物；注意默认会重写 data/labels_v5.csv 的 id/file_name_local 列。")
     ap.add_argument("--src", type=str, default=os.environ.get("FRICTION_SRC", str(DEFAULT_SRC)))
-    ap.add_argument("--recompute-labels", action="store_true")
-    ap.add_argument("--cv-thr", type=float, default=0.30)
-    ap.add_argument("--spike-thr", type=float, default=0.03)
-    ap.add_argument("--n-steady-thr", type=int, default=5)
+    ap.add_argument("--recompute-labels", action="store_true",
+                    help="调用 friction_plain.exe --list 全量重算并覆盖 data/labels_v5.csv")
+    ap.add_argument("--cv-thr", type=float, default=QUALITY_CV_THR)
+    ap.add_argument("--spike-thr", type=float, default=QUALITY_SPIKE_THR)
+    ap.add_argument("--n-steady-thr", type=int, default=QUALITY_N_STEADY_THR)
     args = ap.parse_args()
     src_root = Path(args.src)
     manifest = prepare_raw(src_root / "_验证数据")
     labels = run_v5_labels(src_root, manifest, recompute=args.recompute_labels)
 
-    # 合并清单与标签
+    # 合并清单与标签，并断言行数匹配 / id 唯一
+    if not manifest["id"].is_unique:
+        raise RuntimeError("raw_manifest 中 id 不唯一")
     df = labels.copy()
+    if len(df) != len(manifest):
+        raise RuntimeError(f"标签与清单行数不一致: {len(df)} != {len(manifest)}")
     df["source_name"] = manifest["source_name"].values
     df["source_rel_path"] = manifest["source_rel_path"].values
     df["sha256"] = manifest["sha256"].values
+    if not df["id"].is_unique:
+        raise RuntimeError("标签与清单合并后 id 不唯一")
 
     windows = {k: [] for k in ("force", "ax", "ay", "az", "gx", "gy", "gz", "temp")}
     ch_masks, valids, steadies, feat_rows, scalar_rows = [], [], [], [], []
+    parse_failures = []
+    failed_ids = []
     for i, row in df.iterrows():
         fn = manifest.loc[manifest["id"] == row["id"], "file_name"].iloc[0]
         try:
             raw = read_sensor_csv(RAW / fn)
             win, chm, val, std, feats, scal = process_one(raw, row)
         except Exception as e:
-            print(f"[warn] {fn} 解析失败: {e}")
-            raw = None
-            win = {k: np.zeros(WIN_LEN, dtype=np.float32) for k in windows}
-            chm = np.zeros(8, dtype=np.float32)
-            val = np.zeros(WIN_LEN, dtype=np.float32)
-            std = np.zeros(WIN_LEN, dtype=np.uint8)
-            feats = {}
-            scal = {"dt": np.nan, "n_points": 0, "duration_s": np.nan, "baseline_N": np.nan,
-                    "noise_N": np.nan, "peak_time_s": np.nan, "fs_eff": np.nan,
-                    "valid_frac": 0.0, "steady_overlap": 0.0, "steady_mask_points": 0}
+            reason = f"{type(e).__name__}: {e}"
+            print(f"[warn] {fn} 解析失败，已从训练集中排除: {reason}")
+            parse_failures.append({"id": str(row["id"]), "file_name": fn, "reason": reason})
+            failed_ids.append(str(row["id"]))
+            continue
         for k in windows:
             windows[k].append(win[k])
         ch_masks.append(chm)
@@ -414,6 +299,11 @@ def main() -> None:
         feat_rows.append(feats)
         scalar_rows.append(scal)
 
+    if failed_ids:
+        df = df.loc[~df["id"].astype(str).isin(failed_ids)].reset_index(drop=True)
+    if not (len(df) == len(feat_rows) == len(ch_masks) == len(scalar_rows)):
+        raise RuntimeError("解析后 dataset 与特征/窗口数量不一致")
+
     df = derive_quality(df, cv_thr=args.cv_thr, spike_thr=args.spike_thr, n_steady_thr=args.n_steady_thr)
     scal_df = pd.DataFrame(scalar_rows)
     df = pd.concat([df, scal_df], axis=1)
@@ -421,7 +311,15 @@ def main() -> None:
 
     feat_df = pd.DataFrame(feat_rows)
     feat_df.insert(0, "id", df["id"].values)
+    if not feat_df["id"].is_unique or len(feat_df) != len(df):
+        raise RuntimeError("特征表 id 不唯一或行数不匹配")
     feat_df.to_csv(DATA / "features.csv", index=False, encoding="utf-8-sig")
+    feature_cols = [c for c in feat_df.columns if c != "id"]
+    FEATURE_META_PATH.write_text(json.dumps({
+        "feature_version": FEATURE_VERSION,
+        "n_features": len(feature_cols),
+        "columns": feature_cols,
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
 
     np.savez_compressed(
         DATA / "windows.npz",
@@ -438,7 +336,7 @@ def main() -> None:
         valid_mask=np.stack(valids).astype(np.float32),
         steady_mask=np.stack(steadies).astype(np.uint8),
     )
-    audit_and_figures(df, manifest, src_root)
+    audit_and_figures(df, manifest, src_root, parse_failures=parse_failures)
 
     mu = pd.to_numeric(df["摩擦系数mu"], errors="coerce")
     print("=" * 60)

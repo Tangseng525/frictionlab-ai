@@ -160,7 +160,8 @@ pip install -r requirements-dev.txt   # 或 requirements.txt（等价）；锁�
 ```bash
 cd 02_代码
 
-# 1) 数据工程与特征
+# 1) 数据工程与特征（注意：会重写 data/labels_v5.csv 的 id/file_name_local 对齐列；
+#    带 --recompute-labels 时会调用 friction_plain.exe 全量重算并覆盖该文件）
 python src/data_build.py
 
 # 2) 经典 / 物理模型、深度模型、PGAP-Net 与解释
@@ -183,6 +184,7 @@ python src/make_ppt_assets.py
 # 5) 测试、打包
 QT_QPA_PLATFORM=offscreen python -m pytest -q
 python packaging/build_exe.py
+python packaging/build_exe.py --selftest   # 验证打包所需关键文件存在
 ```
 
 > 仓库已包含去重后的 229 条波形、v5 标签、特征表、5 折 ONNX 模型与全部指标产物，无需重新运行竞赛原始程序即可复现图表、报告与桌面端推理。

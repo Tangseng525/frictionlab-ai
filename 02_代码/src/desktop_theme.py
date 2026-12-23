@@ -763,10 +763,10 @@ class DonutChart(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setMinimumHeight(190)
-        self.values = [162, 67]
+        self.values = []
         self.labels = ["质量可用", "需复核"]
         self.colors = [QColor(125, 231, 250), QColor(251, 191, 36)]
-        self.center_title = "29.3%"
+        self.center_title = "—"
         self.center_sub = "需复核占比"
 
     def set_values(self, values, labels, colors, center_title, center_sub):

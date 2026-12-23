@@ -31,7 +31,9 @@ SRC = Path(__file__).resolve().parent
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
+from core.metrics_view import fmt as metric_fmt, load_metrics_view  # noqa: E402
 from core.paths import ASSETS, DATA, OUT, ROOT  # noqa: E402
+from core.preprocess import WIN_LEN  # noqa: E402
 from core.rules import (RISK_HIGH, RISK_LOW, VERDICT_RULE_SOURCE, VERDICT_RULE_TEXT,  # noqa: E402
                         build_diagnostics, motion_summary, ood_check, uncertainty_interval, verdict_of)
 from desktop_theme import (AMBER, AMBER_SOFT, BG_FALLBACK, BLENDER_DIR, CYAN, CYAN_DEEP, DARK_TEXT, DonutChart,
@@ -45,6 +47,7 @@ from io_utils import read_sensor_csv, read_sensor_csv_bytes  # noqa: E402
 LEVEL_COLORS = {"ok": GREEN, "warn": AMBER, "danger": ROSE}
 COMPONENT_MODELS = ("Physics-Huber", "GBR-Huber", "RandomForest", "PGAP-Net")
 BATCH_MAX_FILES = 30
+BUILTIN_BATCH_COUNT = 6
 
 VIDEO_PATH = BLENDER_DIR / "frictionlab_ice_slide.mp4"
 POSTER_PATH = BLENDER_DIR / "poster.jpg"
@@ -821,7 +824,7 @@ class BatchPage(QWidget):
         btns.setSpacing(8)
         self.btn_pick = PillButton("选择多个 CSV", "primary", height=40)
         self.btn_pick.clicked.connect(self.pick_files)
-        self.btn_builtin = PillButton("分析内置样例 ×6", "glass", height=40)
+        self.btn_builtin = PillButton(f"分析内置样例 ×{BUILTIN_BATCH_COUNT}", "glass", height=40)
         self.btn_builtin.clicked.connect(self.run_builtin)
         self.btn_export = PillButton("导出汇总 CSV", "glass", height=40)
         self.btn_export.clicked.connect(self.export_csv)
@@ -883,7 +886,7 @@ class BatchPage(QWidget):
         """)
         self.table.cellDoubleClicked.connect(self._open_row)
         cl.addWidget(self.table, 1)
-        self.empty_hint = label("尚未分析文件。点击右上角“分析内置样例 ×6”即可体验批量读数、质量判定与导出；"
+        self.empty_hint = label(f"尚未分析文件。点击右上角“分析内置样例 ×{BUILTIN_BATCH_COUNT}”即可体验批量读数、质量判定与导出；"
                                 "也可以选择自己导出的力传感器 CSV（支持 GBK / UTF-8，按表头关键词识别列）。",
                                 12.0, INK3, 500, wrap=True)
         cl.addWidget(self.empty_hint)
@@ -910,7 +913,8 @@ class BatchPage(QWidget):
             return
         ids = sorted(self.ds["id"].astype(str).tolist())
         n = len(ids)
-        picks = [ids[int(round(k * (n - 1) / 5))] for k in range(6)]
+        picks = [ids[int(round(k * (n - 1) / max(BUILTIN_BATCH_COUNT - 1, 1)))]
+                 for k in range(BUILTIN_BATCH_COUNT)]
         picks[0] = "000"
         self._start_items([{"kind": "builtin", "id": rid} for rid in picks])
 
@@ -1023,32 +1027,65 @@ class OverviewPage(QWidget):
         super().__init__()
         self.win = win
         self.ds: pd.DataFrame = win.ds
+        self.M = getattr(win, "metrics", None) or load_metrics_view()
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self._build()
 
     def _build(self):
         ds = self.ds
+        M = self.M
+        D = M.get("data", {}) if isinstance(M, dict) else {}
+        LA = M.get("label_audit", {}) if isinstance(M, dict) else {}
+        ATT = M.get("attention", {}) if isinstance(M, dict) else {}
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(12)
         head = QVBoxLayout()
         head.setSpacing(4)
         head.addWidget(Pill("数据总览 · DATASET", CYAN, dot=True, size=11, height=26, pad_h=12))
-        head.addWidget(label("229 条独立波形与质量画像", 27, INK, 600, display=True, tracking=-0.8))
-        head.addWidget(label("408 个原始 CSV 经 SHA256 内容去重与 v5 规则核心重算，形成 229 条独立波形、96 维特征与 162 / 67 的质量弱监督标签。", 12.5, INK2, 500))
-        root.addLayout(head)
 
         mus = ds["摩擦系数mu"].astype(float)
         mus_valid = mus[np.isfinite(mus)]
         qlab = ds["quality_label"].astype(int) if "quality_label" in ds.columns else pd.Series(np.zeros(len(ds)), dtype=int)
         n_total = len(ds)
-        n_review = int(qlab.sum())
-        n_fam = ds["实验族"].nunique()
+        n_review_ds = int(qlab.sum())
+        n_fam_ds = ds["实验族"].nunique()
+
+        raw_n = D.get("raw_files")
+        unique_n = D.get("unique_waveforms")
+        mu_valid_n = D.get("mu_valid")
+        features_n = D.get("features")
+        ok_n = D.get("quality_ok")
+        review_n = D.get("quality_review")
+        ok_i = int(ok_n) if ok_n is not None else (n_total - n_review_ds)
+        review_i = int(review_n) if review_n is not None else n_review_ds
+        total_i = max(ok_i + review_i, 1)
+        ratio = D.get("review_ratio") if D.get("review_ratio") is not None else review_i / total_i
+        raw_txt = f"{int(raw_n)}" if raw_n is not None else "—"
+        unique_txt = f"{int(unique_n)}" if unique_n is not None else f"{n_total}"
+        mu_valid_txt = f"{int(mu_valid_n)}" if mu_valid_n is not None else f"{len(mus_valid)}"
+        features_txt = f"{int(features_n)}" if features_n is not None else "—"
+        n_fam = int(D.get("families")) if D.get("families") is not None else n_fam_ds
+
+        head.addWidget(label(f"{unique_txt} 条独立波形与质量画像", 27, INK, 600, display=True, tracking=-0.8))
+        head.addWidget(label(f"{raw_txt} 个原始 CSV 经 SHA256 内容去重与 v5 规则核心重算，形成 {unique_txt} 条独立波形、"
+                             f"{features_txt} 维特征与 {ok_i} / {review_i} 的质量弱监督标签。", 12.5, INK2, 500))
+        root.addLayout(head)
+
         kpis = QHBoxLayout()
         kpis.setSpacing(12)
-        k1 = KpiCard("独立波形", f"{n_total}", "408 CSV → SHA256 内容去重", INK)
-        k2 = KpiCard("μ 均值 / 中位", f"{mus_valid.mean():.4f}", f"中位 {mus_valid.median():.4f} ｜ 范围 {mus_valid.min():.3f}–{mus_valid.max():.3f}", CYAN)
-        k3 = KpiCard("需复核样本", f"{n_review}", f"占比 {n_review / n_total * 100:.1f}% ｜ 可用 {n_total - n_review}", AMBER)
+        k1 = KpiCard("独立波形", unique_txt, f"{raw_txt} CSV → SHA256 内容去重", INK)
+        mu_mean = D.get("mu", {}).get("mean")
+        mu_med = D.get("mu", {}).get("median")
+        mu_min = D.get("mu", {}).get("min")
+        mu_max = D.get("mu", {}).get("max")
+        if mu_mean is not None:
+            k2 = KpiCard("μ 均值 / 中位", f"{mu_mean:.4f}",
+                         f"中位 {metric_fmt(mu_med, 4)} ｜ 范围 {metric_fmt(mu_min, 3)}–{metric_fmt(mu_max, 3)}", CYAN)
+        else:
+            k2 = KpiCard("μ 均值 / 中位", f"{mus_valid.mean():.4f}",
+                         f"中位 {mus_valid.median():.4f} ｜ 范围 {mus_valid.min():.3f}–{mus_valid.max():.3f}", CYAN)
+        k3 = KpiCard("需复核样本", f"{review_i}", f"占比 {ratio * 100:.1f}% ｜ 可用 {ok_i}", AMBER)
         k4 = KpiCard("实验族", f"{n_fam}", "粗糙度 / 温度 / 压强 / 速度 / 组合工况", INK)
         for k in (k1, k2, k3, k4):
             kpis.addWidget(k, 1)
@@ -1063,9 +1100,9 @@ class OverviewPage(QWidget):
         hl.setContentsMargins(20, 14, 20, 12)
         hl.setSpacing(4)
         hh = QHBoxLayout()
-        hh.addWidget(label("μ 分布（有效 227 条）", 14.0, INK, 600))
+        hh.addWidget(label(f"μ 分布（有效 {mu_valid_txt} 条）", 14.0, INK, 600))
         hh.addStretch(1)
-        hh.addWidget(label("f_act_q25 与 μ 的 Spearman ρ = 0.755", 11.0, INK3, 500))
+        hh.addWidget(label(f"f_act_q25 与 μ 的 Spearman ρ = {metric_fmt(ATT.get('spearman_act_q25_mu'), 3)}", 11.0, INK3, 500))
         hl.addLayout(hh)
         hist = HistogramWidget()
         hist.set_values(mus_valid.values)
@@ -1103,8 +1140,8 @@ class OverviewPage(QWidget):
         dl.addWidget(label("质量标签构成", 14.0, INK, 600))
         donut = DonutChart()
         donut.setMinimumHeight(176)
-        donut.set_values([n_total - n_review, n_review], ["质量可用", "需复核"], [QColor(125, 231, 250), QColor(251, 191, 36)],
-                         f"{n_review / n_total * 100:.1f}%", "需复核占比")
+        donut.set_values([ok_i, review_i], ["质量可用", "需复核"], [QColor(125, 231, 250), QColor(251, 191, 36)],
+                         f"{ratio * 100:.1f}%", "需复核占比")
         dl.addWidget(donut, 1)
         colR.addWidget(donut_card, 1)
 
@@ -1113,11 +1150,14 @@ class OverviewPage(QWidget):
         al.setContentsMargins(20, 14, 20, 14)
         al.setSpacing(6)
         al.addWidget(label("数据与标签审计", 14.0, INK, 600))
+        exact_dup = D.get("exact_duplicate_rows")
+        exact_dup_txt = f"{int(exact_dup)}" if exact_dup is not None else "—"
         points = [
-            ("去重", "408 CSV → 229 条独立波形；含 164 条完全重复副本，按内容哈希而非文件名去重。"),
-            ("标签口径", "v2 与 APP 重合 166 条：r = 0.661、MAE = 0.042，同一记录可能读出不同 μ；统一采用 v5 核心重算。"),
-            ("质量弱监督", "缺陷/不稳定指标 + 稳态 CV、尖峰与样本数规则 → 162 可用 / 67 需复核（29.3%）。"),
-            ("特征与重采样", "整条记录时间归一化重采样 8×192；96 维特征 = 力 58 + 惯性 25 + 上下文 13。"),
+            ("去重", f"{raw_txt} CSV → {unique_txt} 条独立波形；含 {exact_dup_txt} 条完全重复副本，按内容哈希而非文件名去重。"),
+            ("标签口径", f"v2 与 APP 重合 {metric_fmt(LA.get('overlap'), 0)} 条：r = {metric_fmt(LA.get('pearson_r'), 3)}、"
+                         f"MAE = {metric_fmt(LA.get('mae'), 3)}，同一记录可能读出不同 μ；统一采用 v5 核心重算。"),
+            ("质量弱监督", f"缺陷/不稳定指标 + 稳态 CV、尖峰与样本数规则 → {ok_i} 可用 / {review_i} 需复核（{ratio * 100:.1f}%）。"),
+            ("特征与重采样", f"整条记录时间归一化重采样 8×{WIN_LEN}；{features_txt} 维特征 = 力 58 + 惯性 25 + 上下文 13。"),
         ]
         for tag, txt in points:
             row = QVBoxLayout()
@@ -1137,10 +1177,25 @@ class ModelPage(QWidget):
     def __init__(self, win):
         super().__init__()
         self.win = win
+        self.M = getattr(win, "metrics", None) or load_metrics_view()
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self._build()
 
     def _build(self):
+        M = self.M
+        E1 = M.get("e1", {}) if isinstance(M, dict) else {}
+        E2 = M.get("e2", {}) if isinstance(M, dict) else {}
+        E3 = M.get("e3", {}) if isinstance(M, dict) else {}
+        E5 = M.get("e5", {}) if isinstance(M, dict) else {}
+        EQ = M.get("error_by_quality", []) if isinstance(M, dict) else []
+
+        def _num(v):
+            return float(v) if isinstance(v, (int, float)) and np.isfinite(v) else 0.0
+
+        def _bar_item(text, row):
+            v = row.get("mae") if isinstance(row, dict) else None
+            return (text, _num(v), metric_fmt(v, 4))
+
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(12)
@@ -1163,12 +1218,24 @@ class ModelPage(QWidget):
         mh.addWidget(label("5 折分组 CV × 3 种子", 11.0, INK3, 500))
         ml.addLayout(mh)
         w = load_ensemble_weights()
+        e1_best = {"mae": E1.get("best_mae")}
+        physics = E1.get("physics_huber") or {}
+        gbr = E1.get("gbr_huber") or {}
+        pgap_row = E1.get("pgap_net") or {}
+        if not pgap_row:
+            pgap_row = next((x for x in E1.get("deep_models", []) if "pgap" in str(x.get("model", "")).lower()), {})
+        deep_best = E1.get("deep_best") or {}
+        b0_row = {"mae": (E1.get("b0_simple") or {}).get("mae")}
+        bar_items = [
+            _bar_item(f"集成（{float(w['physics_huber']):g} PH + {float(w['gbr_huber']):g} GBR）", e1_best),
+            _bar_item("Physics-Huber（4 参数）", physics),
+            _bar_item("GBR-Huber", gbr),
+            _bar_item("PGAP-Net（弱监督注意力）", pgap_row),
+            _bar_item(f"{deep_best.get('model') or '深度模型'}（深度最优）", deep_best),
+            _bar_item("B0-simple 全段均值基线", b0_row),
+        ]
         mb = HBarWidget()
-        mb.set_items([(f"集成（{float(w['physics_huber']):g} PH + {float(w['gbr_huber']):g} GBR）", 0.0291, "0.0291"),
-                      ("Physics-Huber（4 参数）", 0.0305, "0.0305"),
-                      ("GBR-Huber", 0.0306, "0.0306"), ("PGAP-Net（弱监督注意力）", 0.0353, "0.0353"),
-                      ("CNN-BiGRU（深度最优）", 0.0371, "0.0371"), ("B0-simple 全段均值基线", 0.0512, "0.0512")],
-                     highlight=0, row_h=31, color=CYAN)
+        mb.set_items(bar_items, highlight=0, row_h=31, color=CYAN)
         ml.addWidget(mb, 1)
         row1.addWidget(m_card, 1)
 
@@ -1178,7 +1245,8 @@ class ModelPage(QWidget):
         sl.setSpacing(8)
         sl.addWidget(label("四类输出的来源", 14.0, INK, 600))
         rows = [
-            ("μ 读数", f"Physics-Huber + GBR-Huber 集成；{len(COMPONENT_MODELS)} 个分量模型对照，主读数 MAE 0.0291", CYAN),
+            ("μ 读数", f"Physics-Huber + GBR-Huber 集成；{len(COMPONENT_MODELS)} 个分量模型对照，"
+                       f"主读数 MAE {metric_fmt(E1.get('best_mae'), 4)}", CYAN),
             ("质量风险", "RandomForest 质量分类 + PGAP-Net 质量头；给出可用 / 建议复核 / 高风险", GREEN),
             ("稳态定位", "PGAP-Net 弱监督注意力选择稳态区间，μ = Σα·(F−b)/N 无自由回归参数", AMBER),
             ("3D 与诊断", "实时 3D 视口按当前 CSV 的力/惯性名义位移驱动（30 fps 软件投影）；诊断来自可解释规则引擎", QColor(196, 181, 253)),
@@ -1208,12 +1276,29 @@ class ModelPage(QWidget):
         el.setContentsMargins(20, 14, 20, 14)
         el.setSpacing(6)
         el.addWidget(label("评测协议与关键证据", 14.0, INK, 600))
+        eq0 = next((x for x in EQ if int(x.get("quality_label") or 0) == 0), {})
+        eq1 = next((x for x in EQ if int(x.get("quality_label") or 0) == 1), {})
+        e3u, e3l, e3o = E3.get("uniform") or {}, E3.get("learned") or {}, E3.get("oracle") or {}
+        e2f, e2a = E2.get("force_only") or {}, E2.get("all") or {}
+        best_f1 = E5.get("best_f1") or {}
+        best_auc = E5.get("best_auc") or {}
+        runner = E5.get("best_auc_runner_up") or {}
+        f1_model = best_f1.get("model") or "—"
+        auc_model = best_auc.get("model") or "—"
+        runner_model = runner.get("model") or "—"
         ev = [
-            "· 分组交叉验证：按“实验族 × 工况码”分组，5 折 × 3 种子；集成 MAE = 0.0291 ± 0.0007、R² = 0.627 ± 0.019。",
-            "· 质量门筛选后：可用子集（162 条）MAE 0.0277 / R² 0.718；需复核子集（65 条）R² −0.030。",
-            "· E3 注意力消融：均匀 / 学习 / Oracle 稳态窗 R² = 0.020 / 0.307 / 0.686，稳态定位是精度上限的关键。",
-            "· E2 输入消融：仅 58 维力形态特征（0.0305）优于 96 维全特征（0.0313），小样本下物理先验更有效。",
-            "· E5 质量分类：Logistic 正类 F1 最高 0.545；ExtraTrees / RandomForest ROC-AUC 最高 0.745–0.749。",
+            f"· 分组交叉验证：按“实验族 × 工况码”分组，5 折 × 3 种子；集成 MAE = "
+            f"{metric_fmt(E1.get('best_mae'), 4)} ± {metric_fmt(E1.get('best_mae_std'), 4)}、"
+            f"R² = {metric_fmt(E1.get('best_r2'), 3)} ± {metric_fmt(E1.get('best_r2_std'), 3)}。",
+            f"· 质量门筛选后：可用子集（{metric_fmt(eq0.get('n'), 0)} 条）MAE {metric_fmt(eq0.get('mae'), 4)} / "
+            f"R² {metric_fmt(eq0.get('r2'), 3)}；需复核子集（{metric_fmt(eq1.get('n'), 0)} 条）R² {metric_fmt(eq1.get('r2'), 3)}。",
+            f"· E3 注意力消融：均匀 / 学习 / Oracle 稳态窗 R² = {metric_fmt(e3u.get('r2'), 3)} / "
+            f"{metric_fmt(e3l.get('r2'), 3)} / {metric_fmt(e3o.get('r2'), 3)}，稳态定位是精度上限的关键。",
+            f"· E2 输入消融：仅 {metric_fmt(e2f.get('n_features'), 0)} 维力形态特征（{metric_fmt(e2f.get('mae'), 4)}）"
+            f"优于 {metric_fmt(e2a.get('n_features'), 0)} 维全特征（{metric_fmt(e2a.get('mae'), 4)}），小样本下物理先验更有效。",
+            f"· E5 质量分类：{f1_model} 正类 F1 最高 {metric_fmt(best_f1.get('value'), 3)}；"
+            f"{auc_model} / {runner_model} ROC-AUC 最高 {metric_fmt(best_auc.get('value'), 3)} / "
+            f"{metric_fmt(runner.get('value'), 3)}。",
         ]
         for t in ev:
             el.addWidget(label(t, 11.6, INK2, 400, wrap=True))
@@ -1264,6 +1349,8 @@ class MainWindow(QWidget):
         super().__init__()
         self.engine = engine
         self.ds = ds
+        # 启动时一次性读取汇总指标，所有页面共享同一字典；文件缺失时内部优雅降级
+        self.metrics = load_metrics_view()
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Window)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setWindowTitle("FrictionLab AI · 桌面工作台")

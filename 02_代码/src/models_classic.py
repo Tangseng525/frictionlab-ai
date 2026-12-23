@@ -33,6 +33,7 @@ from sklearn.preprocessing import QuantileTransformer, StandardScaler
 from sklearn.svm import SVR
 
 from core.rules import load_ensemble_weights
+from features import FEATURE_VERSION
 
 warnings.filterwarnings("ignore")
 ROOT = Path(__file__).resolve().parents[1]
@@ -268,8 +269,10 @@ def main() -> None:
     huber_full = HuberRegressor(epsilon=1.35, alpha=1e-3, max_iter=500).fit(Xh[valid], y_all[valid])
     gbr_full = GradientBoostingRegressor(n_estimators=300, learning_rate=0.03, max_depth=2,
                                          subsample=0.9, loss="huber", random_state=42).fit(X_all[valid], y_all[valid])
-    joblib.dump({"model": huber_full, "features": ph_cols, "type": "physics_huber"}, MODELS / "physics_huber.joblib")
-    joblib.dump({"model": gbr_full, "features": fcols, "type": "gbr_huber"}, MODELS / "gbr_huber.joblib")
+    joblib.dump({"model": huber_full, "features": ph_cols, "columns": list(ph_cols),
+                 "feature_version": FEATURE_VERSION, "type": "physics_huber"}, MODELS / "physics_huber.joblib")
+    joblib.dump({"model": gbr_full, "features": fcols, "columns": list(fcols),
+                 "feature_version": FEATURE_VERSION, "type": "gbr_huber"}, MODELS / "gbr_huber.joblib")
     with open(MODELS / "ensemble_weights.json", "w", encoding="utf-8") as f:
         json.dump({"weights": {"physics_huber": w_ph, "gbr_huber": w_gb}}, f, ensure_ascii=False, indent=2)
 
@@ -504,11 +507,16 @@ def main() -> None:
     ax.barh(top["feature"], top["importance"], color="#1E40AF")
     ax.set_xlabel("不纯度重要性"); ax.set_title("RandomForest 特征重要性 Top 20")
     fig.tight_layout(); fig.savefig(FIG / "fig_feature_importance.png"); plt.close(fig)
-    joblib.dump({"model": rf_reg, "features": fcols}, MODELS / "rf_regressor.joblib")
+    joblib.dump({"model": rf_reg, "features": fcols, "columns": list(fcols),
+                 "feature_version": FEATURE_VERSION}, MODELS / "rf_regressor.joblib")
 
     rf_q = RandomForestClassifier(n_estimators=500, min_samples_leaf=2, max_features="sqrt",
                                   class_weight="balanced_subsample", random_state=42, n_jobs=-1).fit(X_all, q_all)
-    joblib.dump({"model": rf_q, "features": fcols}, MODELS / "rf_quality.joblib")
+    joblib.dump({"model": rf_q, "features": fcols, "columns": list(fcols),
+                 "feature_version": FEATURE_VERSION}, MODELS / "rf_quality.joblib")
+    (MODELS / "feature_meta.json").write_text(json.dumps({
+        "feature_version": FEATURE_VERSION, "n_features": len(fcols), "columns": list(fcols)
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
 
     with open(MET / "classic_summary.json", "w", encoding="utf-8") as f:
         json.dump({

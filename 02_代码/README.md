@@ -12,7 +12,7 @@
 - 依赖分层：`requirements-app.txt`（轻量运行时，无 PyTorch，使用 ONNX Runtime 5 折 PGAP-Net）/ `requirements-dev.txt`（训练+报告+测试）/ `requirements-lock.txt`（锁定版本）；桌面端在无 PyTorch 环境自动切换 ONNX，数值与 PyTorch 一致（<1e-6）
 - 质量保障：`pytest -q`（规则单测 + 固定输入→固定输出回归 + PyTorch/ONNX 一致性 + 标题栏/工具按钮点击 + 3D 视口素材与数据更新 + 批量失败隔离/导出 N 一致性/阈值单一来源 + offscreen UI 冒烟）；`ruff check src tests` 静态检查；GitHub Actions 配置见仓库 `.github/workflows/ci.yml`
 - 3D 视口素材：`assets/blender/viewport_plate.jpg`（冰面背景板）、`viewport_slider.png`（透明金属滑块）、`viewport_reflection.png`（冰面倒影）、`viewport_meta.json`（轨道投影与光点）；重新生成：`blender -b --factory-startup -P src/blender_scene.py -- --mode viewport --res 2000x900 --samples 128` 后执行 `python src/make_viewport_assets.py`；PPT 素材：`python src/make_ppt_assets.py`
-- 可选重新打包：`pip install -r requirements-app.txt pyinstaller && python packaging\build_exe.py`（输出 `dist/FrictionLabAI/FrictionLabAI.exe`，含图标、版本信息 2.1.0.0 与首次运行引导；打包目录约 400MB，属构建产物、未纳入 Git，克隆仓库后可用此命令重新生成）
+- 可选重新打包：`pip install -r requirements-app.txt pyinstaller && python packaging\build_exe.py`（输出 `dist/FrictionLabAI/FrictionLabAI.exe`，含图标、版本信息 2.1.0.0 与首次运行引导；打包目录约 400MB，属构建产物、未纳入 Git，克隆仓库后可用此命令重新生成）。可用 `python packaging/build_exe.py --selftest` 验证关键数据/模型/指标文件是否齐全。
 
 ## 2. 数据获取与放置
 
@@ -23,6 +23,9 @@
   - `data/features.csv`：96 维特征矩阵
   - `data/windows.npz`：8 通道 × 192 点重采样张量、通道掩码、稳态区间掩码
 - 若需要从原始竞赛目录重新构建（可选）：`python src/data_build.py --src "原03-04_修订版路径" --recompute-labels`。仓库内默认直接复用已生成的清单与标签。
+- **`labels_v5.csv` 改写说明**：`python src/data_build.py`（不带 `--recompute-labels`）会读取现有标签、对齐 `id` / `file_name_local` 后**重写** `data/labels_v5.csv`（不改变 μ 等规则列口径）；只有带 `--recompute-labels` 时才会调用 `friction_plain.exe --list` **全量重算并覆盖**该文件（需要原始竞赛程序）。不想改动该文件时请使用 `python src/data_build.py --help` 了解参数并避免重复运行。
+- 解析失败的单条 CSV 会被显式排除并在 `outputs/audit/data_audit.json` 的 `parse_failure_count` / `parse_failures` 中记录，不再以零填充混入训练集。
+- 特征口径版本与列清单写入 `data/feature_meta.json`（模型保存时同时写入 `feature_version` 与列清单），推理端启动时会校验一致性。
 
 ## 3. 目录结构
 
@@ -35,6 +38,7 @@
 │   ├── labels_v5.csv         v5 核心重算标签
 │   ├── dataset.csv           标签 + 元数据 + 质量标签
 │   ├── features.csv          96 维特征
+│   ├── feature_meta.json     特征口径版本与列清单（推理端校验）
 │   └── windows.npz           重采样时序张量
 ├── assets/
 │   ├── blender/             Blender 参考影片/海报 + 3D 视口素材（viewport_plate/slider/reflection/meta）
@@ -62,7 +66,7 @@
     ├── interpret.py          E6 可解释性与误差分析、结果汇总
     ├── make_figures.py       出版级图表重绘（统一字体/配色/间距，避免重叠）
     ├── inference.py          集成模型 + PGAP-Net 5 折推理封装
-    ├── core/                 共享核心：paths.py（源码/打包路径）+ rules.py（阈值/诊断/不确定性/OOD/运动摘要）
+    ├── core/                 共享核心：paths.py（路径）+ rules.py（阈值/诊断/不确定性/OOD/运动摘要）+ preprocess.py（预处理/基线/质量标签）+ metrics_view.py（指标展示字典）
     ├── legacy/               归档的旧版 Streamlit 网页演示（诊断委托 core.rules）
     ├── motion3d.py           基于 CSV 的名义位移/微动重建（Plotly 场景 + 运动学摘要）
     ├── motion3d_pane.py      CSV 实时 3D 运动视口：Cycles 背景板/透明滑块/倒影 + 固定机位直线滑行、实时阴影、LED 辉光、冰尘与流光
@@ -86,6 +90,7 @@ cd 02_代码
 pip install -r requirements.txt
 
 # 1) 数据工程（复用仓库内 data/raw 与 labels_v5.csv，生成数据集/特征/审计图）
+# 注意：该命令会重写 data/labels_v5.csv 的 id/file_name_local 对齐列；--recompute-labels 会全量覆盖重算
 python src/data_build.py
 
 # 2) 经典/物理模型：E1 主对比、E2 输入消融、E4 协议对比、E5 质量分类（约 3–5 分钟）

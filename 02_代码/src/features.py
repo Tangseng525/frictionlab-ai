@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
-"""从原始多通道时序与重采样窗口中提取可解释特征（约 75 维）。"""
+"""从原始多通道时序与重采样窗口中提取可解释特征（96 维，口径版本见 FEATURE_VERSION）。"""
 from __future__ import annotations
 
 from typing import Dict
 
 import numpy as np
+
+# 特征口径版本：特征列变化时必须递增，推理端据此校验特征表/模型工件一致性
+FEATURE_VERSION = "f96-v5.1"
 
 
 def _safe(v: float, default: float = 0.0) -> float:

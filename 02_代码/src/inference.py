@@ -31,8 +31,9 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from core.paths import DATA, MODELS, OUT  # noqa: E402
+from core.preprocess import estimate_baseline_upload, process_one  # noqa: E402
 from core.rules import load_ensemble_weights  # noqa: E402
-from data_build import process_one  # noqa: E402
+from features import FEATURE_VERSION  # noqa: E402
 from io_utils import read_sensor_csv  # noqa: E402
 # 动态导入 pgap_net（含 torch）：避免 PyInstaller 在无 PyTorch 打包版中静态分析整条训练依赖链
 SteadySegNet = None
@@ -42,24 +43,8 @@ if _HAS_TORCH:
 
 CH_NAMES = ["force", "ax", "ay", "az", "gx", "gy", "gz", "temp"]
 
-
-def estimate_baseline(F: np.ndarray, dt: float) -> float:
-    """上传新文件时的基线估计：优先起始静息，其次末端静息，否则低方差窗。"""
-    n = len(F)
-    wn = max(3, int(round(0.6 / max(dt, 1e-6))))
-    wn = min(wn, max(3, n // 2))
-    wn = min(wn, n)
-    sd0 = float(np.std(F[:wn], ddof=1)) if wn > 1 else 0.0
-    sd1 = float(np.std(F[-wn:], ddof=1)) if wn > 1 else 0.0
-    sds = [float(np.std(F[j:j + wn], ddof=1)) if wn > 1 else 0.0 for j in range(0, n - wn + 1)]
-    noise = min(sds)
-    quiet_lim = max(3.0 * noise, 0.08)
-    if sd0 <= quiet_lim:
-        return float(np.median(F[:wn]))
-    if sd1 <= quiet_lim:
-        return float(np.median(F[-wn:]))
-    bi = int(np.argmin(sds))
-    return float(np.mean(F[bi:bi + wn]))
+# 兼容旧调用名：基线启发式统一来自 core.preprocess
+estimate_baseline = estimate_baseline_upload
 
 
 class InferenceEngine:
@@ -75,6 +60,9 @@ class InferenceEngine:
         self.feat_df = pd.read_csv(DATA / "features.csv", encoding="utf-8-sig", dtype={"id": str})
         self.ds_df = pd.read_csv(DATA / "dataset.csv", encoding="utf-8-sig", dtype={"id": str})
         self.feature_cols = [c for c in self.feat_df.columns if c != "id"]
+        self.feature_meta = self._load_feature_meta()
+        self.feature_version = self.feature_meta.get("feature_version", FEATURE_VERSION)
+        self._validate_feature_table()
         self.compute_contrib = bool(compute_contrib)
         self.feat_median = self.feat_df[self.feature_cols].astype(float).median() if self.compute_contrib else None
         self.ensemble_weights = load_ensemble_weights()
@@ -83,6 +71,9 @@ class InferenceEngine:
         self.gbr = joblib.load(MODELS / "gbr_huber.joblib")
         self.rf = joblib.load(MODELS / "rf_regressor.joblib")
         self.rf_q = joblib.load(MODELS / "rf_quality.joblib")
+        for name, obj in (("physics_huber", self.huber), ("gbr_huber", self.gbr),
+                          ("rf_regressor", self.rf), ("rf_quality", self.rf_q)):
+            self._validate_model_schema(name, obj)
         tick("加载 PGAP-Net 5 折模型…")
         self._lock = threading.Lock()
         self.pgap_models = []
@@ -123,6 +114,47 @@ class InferenceEngine:
                 self.top_features = []
         tick("模型与数据加载完成")
 
+    def _load_feature_meta(self) -> Dict:
+        """读取特征口径元数据（data/ 优先，退回 outputs/models/）；缺失时返回空字典优雅降级。"""
+        for p in (DATA / "feature_meta.json", MODELS / "feature_meta.json"):
+            try:
+                if p.exists():
+                    data = json.loads(p.read_text(encoding="utf-8"))
+                    if isinstance(data, dict):
+                        return data
+            except Exception:
+                continue
+        return {}
+
+    def _validate_feature_table(self) -> None:
+        if not self.feature_meta:
+            return
+        meta_cols = list(self.feature_meta.get("columns", []) or [])
+        if meta_cols and meta_cols != self.feature_cols:
+            raise ValueError(
+                f"features.csv 列与 feature_meta.json 不一致（版本 {self.feature_meta.get('feature_version')}）："
+                f"表格 {len(self.feature_cols)} 列 vs 元数据 {len(meta_cols)} 列")
+        ver = self.feature_meta.get("feature_version")
+        if ver is not None and ver != FEATURE_VERSION:
+            raise ValueError(f"特征口径版本不一致：feature_meta={ver} vs 代码 FEATURE_VERSION={FEATURE_VERSION}")
+
+    def _validate_model_schema(self, name: str, obj: Dict) -> None:
+        """校验模型工件特征列与 feature_version；旧工件缺少字段时兼容放行。"""
+        if not isinstance(obj, dict):
+            return
+        for key in ("features", "columns"):
+            cols = obj.get(key)
+            if cols is None:
+                continue
+            missing = [c for c in cols if c not in self.feature_cols]
+            if missing:
+                raise ValueError(f"{name} 模型特征列缺失于 features.csv：{missing[:5]}")
+            if len(set(cols)) != len(cols):
+                raise ValueError(f"{name} 模型特征清单存在重复列")
+        ver = obj.get("feature_version")
+        if ver is not None and ver != self.feature_version:
+            raise ValueError(f"{name} feature_version={ver} 与当前特征版本 {self.feature_version} 不一致")
+
     def _deploy(self, obj, X):
         model = obj["model"]
         if _HAS_TORCH and isinstance(model, torch.nn.Module):
@@ -143,7 +175,7 @@ class InferenceEngine:
         if known_baseline is not None and np.isfinite(known_baseline):
             b = float(known_baseline)
         else:
-            b = estimate_baseline(raw["F"].astype(float), dt)
+            b = estimate_baseline_upload(raw["F"].astype(float), dt)
         label = pd.Series({"基线F_N": b, "正压力N": N, "稳态起点_s": np.nan, "稳态终点_s": np.nan})
         win, chm, val, _, feats, scal = process_one(raw, label)
 

@@ -34,5 +34,7 @@
     "0.2": 41,
     "1.0": 5
   },
-  "steady_overlap_positive": 227
+  "steady_overlap_positive": 227,
+  "parse_failure_count": 0,
+  "parse_failures": []
 }
