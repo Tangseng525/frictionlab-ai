@@ -2,9 +2,11 @@
 """推理封装：供 Streamlit 工作台与脚本调用。"""
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Callable, Dict, Optional
 
@@ -56,6 +58,7 @@ class InferenceEngine:
                 except Exception:
                     pass
 
+        self._t0 = time.perf_counter()
         tick("读取数据集与 96 维特征表…")
         self.feat_df = pd.read_csv(DATA / "features.csv", encoding="utf-8-sig", dtype={"id": str})
         self.ds_df = pd.read_csv(DATA / "dataset.csv", encoding="utf-8-sig", dtype={"id": str})
@@ -64,7 +67,9 @@ class InferenceEngine:
         self.feature_version = self.feature_meta.get("feature_version", FEATURE_VERSION)
         self._validate_feature_table()
         self.compute_contrib = bool(compute_contrib)
-        self.feat_median = self.feat_df[self.feature_cols].astype(float).median() if self.compute_contrib else None
+        # 局部置换所需的分位中位数仅在首次请求 contrib 时惰性计算，默认推理不承担该开销
+        self.feat_median = None
+        self._bounds_cache = None
         self.ensemble_weights = load_ensemble_weights()
         tick("加载经典/物理模型（Physics-Huber、GBR-Huber、RandomForest）…")
         self.huber = joblib.load(MODELS / "physics_huber.joblib")
@@ -106,13 +111,52 @@ class InferenceEngine:
                     self.pgap_backend = "onnx"
         tick("加载特征重要性与解释配置…")
         self.top_features = []
-        if self.compute_contrib:
-            try:
-                imp = pd.read_csv(OUT / "metrics" / "feature_importance_rf.csv")
-                self.top_features = imp["feature"].head(10).tolist()
-            except Exception:
-                self.top_features = []
+        try:
+            imp = pd.read_csv(OUT / "metrics" / "feature_importance_rf.csv")
+            self.top_features = imp["feature"].head(10).tolist()
+        except Exception:
+            self.top_features = []
+        self.load_elapsed_s = float(time.perf_counter() - self._t0)
+        self.artifact_hashes = self._compute_artifact_hashes()
         tick("模型与数据加载完成")
+
+    def _compute_artifact_hashes(self) -> Dict[str, str]:
+        """关键工件 SHA256 前 12 位，便于现场排障时核对模型/特征/权重是否匹配。"""
+        candidates = {
+            "ensemble_weights": MODELS / "ensemble_weights.json",
+            "feature_meta": DATA / "feature_meta.json",
+            "rf_quality": MODELS / "rf_quality.joblib",
+            "pgap_pt": MODELS / "pgap_seed42_fold0.pt",
+            "pgap_onnx": MODELS / "pgap_seed42_fold0.onnx",
+        }
+        hashes: Dict[str, str] = {}
+        for key, path in candidates.items():
+            try:
+                if path.exists():
+                    h = hashlib.sha256()
+                    with open(path, "rb") as f:
+                        for chunk in iter(lambda: f.read(1 << 20), b""):
+                            h.update(chunk)
+                    hashes[key] = h.hexdigest()[:12]
+            except Exception:
+                continue
+        return hashes
+
+    def backend_status(self) -> Dict:
+        """真实推理后端状态：torch / onnx / none（不可用，仅经典模型）。"""
+        n = len(self.pgap_models) if self.pgap_backend == "torch" else (
+            len(self.pgap_onnx) if self.pgap_backend == "onnx" else 0)
+        label = {"torch": f"PyTorch · {n} 折", "onnx": f"ONNX Runtime · {n} 折"}.get(
+            self.pgap_backend, "不可用（仅经典模型）")
+        return {"backend": self.pgap_backend, "label": label, "n_models": n,
+                "available": self.pgap_backend in ("torch", "onnx")}
+
+    def feature_bounds(self):
+        """训练集 96 维特征 P1–P99 范围（OOD 检查用），首次调用后缓存。"""
+        if self._bounds_cache is None:
+            fm = self.feat_df[self.feature_cols].astype(float)
+            self._bounds_cache = (fm.quantile(0.01), fm.quantile(0.99))
+        return self._bounds_cache
 
     def _load_feature_meta(self) -> Dict:
         """读取特征口径元数据（data/ 优先，退回 outputs/models/）；缺失时返回空字典优雅降级。"""
@@ -162,13 +206,15 @@ class InferenceEngine:
         return np.asarray(model.predict(X), dtype=float).ravel()
 
     def predict(self, raw: Dict[str, np.ndarray], known_id: Optional[str] = None,
-                known_baseline: Optional[float] = None, normal_force: float = 3.85) -> Dict:
+                known_baseline: Optional[float] = None, normal_force: float = 3.85,
+                compute_contrib: Optional[bool] = None) -> Dict:
         # 桌面端在工作线程中调用推理；加锁保证多线程下同一引擎实例的顺序访问
         with self._lock:
-            return self._predict_impl(raw, known_id, known_baseline, normal_force)
+            return self._predict_impl(raw, known_id, known_baseline, normal_force, compute_contrib)
 
     def _predict_impl(self, raw: Dict[str, np.ndarray], known_id: Optional[str] = None,
-                      known_baseline: Optional[float] = None, normal_force: float = 3.85) -> Dict:
+                      known_baseline: Optional[float] = None, normal_force: float = 3.85,
+                      compute_contrib: Optional[bool] = None) -> Dict:
         N = float(normal_force)
         t = raw["t"].astype(float)
         dt = float(np.median(np.diff(t)))
@@ -194,10 +240,14 @@ class InferenceEngine:
         p_ens = w_ph * p_huber + w_gb * p_gbr
         qprob_rf = float(self.rf_q["model"].predict_proba(Xrow[self.rf_q["features"]].values)[0, 1])
 
-        # 局部置换敏感度默认关闭（显式 compute_contrib=True 才计算；每次推理 Top10 置换代价高且界面未消费）
+        # 局部置换敏感度默认关闭：仅当调用方显式打开开关时才计算 Top10 置换，
+        # 避免每次推理重复付出高代价（界面读数页提供“特征敏感度”开关按需触发）。
+        want_contrib = self.compute_contrib if compute_contrib is None else bool(compute_contrib)
         contrib = {}
-        if self.compute_contrib and self.top_features:
+        if want_contrib and self.top_features:
             base_pred = p_ens
+            if self.feat_median is None:
+                self.feat_median = self.feat_df[self.feature_cols].astype(float).median()
             median = self.feat_median if self.feat_median is not None else Xrow.iloc[0]
             for f in self.top_features:
                 if f not in fdict:

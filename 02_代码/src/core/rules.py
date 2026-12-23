@@ -194,6 +194,34 @@ def ood_check(res: Dict, known_id: Optional[str] = None, feature_bounds: Optiona
     return {"level": level, "label": label, "flags": flags, "out_frac": frac, "text": "；".join(flags)}
 
 
+def attention_steady_stats(alpha, duration: float) -> Dict:
+    """由注意力权重计算稳态区间起止时间与注意力落在稳态区的质量占比。
+
+    阈值与稳态带同源（ATTENTION_STEADY_FRAC * max(alpha)）；无 alpha 或全零时返回不可用标记。
+    """
+    if alpha is None:
+        return {"available": False, "start_s": None, "end_s": None, "mass_frac": None}
+    a = np.asarray(alpha, dtype=float)
+    a = np.where(np.isfinite(a), a, 0.0)
+    if a.size < 2:
+        return {"available": False, "start_s": None, "end_s": None, "mass_frac": None}
+    amax = float(np.max(a))
+    total = float(np.sum(a))
+    if amax <= 1e-9 or total <= 1e-12:
+        return {"available": False, "start_s": None, "end_s": None, "mass_frac": None}
+    mask = a >= ATTENTION_STEADY_FRAC * amax
+    idx = np.where(mask)[0]
+    if idx.size == 0:
+        return {"available": False, "start_s": None, "end_s": None, "mass_frac": None}
+    t = np.linspace(0.0, max(float(duration), 0.0), a.size)
+    return {
+        "available": True,
+        "start_s": float(t[int(idx.min())]),
+        "end_s": float(t[int(idx.max())]),
+        "mass_frac": float(np.sum(a[mask]) / total),
+    }
+
+
 def attention_iou(alpha: np.ndarray, steady_mask: np.ndarray) -> float:
     """注意力高权区域（alpha > 均值）与稳态掩码的 IoU；无有效稳态或注意力时返回 0。"""
     a = np.asarray(alpha, dtype=float)

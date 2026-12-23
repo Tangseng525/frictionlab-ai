@@ -151,7 +151,7 @@ pip install -r requirements-dev.txt   # 或 requirements.txt（等价）；锁�
 
 > 环境：Windows 11 + Python 3.12；界面与推理完全本地运行，数据不出本机；首次运行会显示三步引导（可在 `%APPDATA%/FrictionLabAI/config.json` 关闭）。打包版运行日志位于 `%LOCALAPPDATA%/FrictionLabAI/frictionlab.log`。
 >
-> 常用快捷键：`Ctrl+O` 导入 CSV、`Ctrl+E` 导出 JSON、`Ctrl+1..4` 切换页面；双击标题栏最大化 / 还原。
+> 常用快捷键：`Ctrl+O` 导入 CSV、`Ctrl+E` 导出 JSON、`Ctrl+1..4` 切换页面；双击标题栏最大化 / 还原。支持把单个 CSV 拖入窗口直接进入读数页，多个 CSV 拖入进入批量页；读数页可导出与 JSON 同源的 HTML / Markdown 小报告。
 
 ---
 
@@ -221,7 +221,7 @@ python packaging/build_exe.py --selftest   # 验证打包所需关键文件存�
 ├── 03_报告/                    最终报告 PDF（36 页）与 LaTeX 源码
 ├── 04_PPT/                     汇报 PPT（16 页，16:9）
 ├── 05_视频/                    讲解视频按需另行录制
-├── 06_截图/                    桌面工作台截图（4 页）与 Blender 3D 参考帧
+├── 06_截图/                    桌面工作台截图（4 页 1280×800 + hdpi/ 高 DPI 组，由 src/make_screenshots.py 统一生成）与 Blender 3D 参考帧
 └── 07_临时文件/                中间产物（不进入提交）
 ```
 

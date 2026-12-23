@@ -3,7 +3,7 @@
 
 启动：
     python src/desktop_app.py          # 或双击 02_代码/启动工作台.bat
-    python src/desktop_app.py --shots <dir>   # 自动逐页截图用于报告/PPT
+    python src/desktop_app.py --shots <dir> [--size 1280x800]   # 自动逐页截图用于报告/PPT/UI 检查
 
 功能：智能读数（集成 μ、质量门、CSV 实时 3D 运动视口、稳态注意力、自动诊断、导出）、
 批量分析、数据总览、模型与说明。全部在本地运行，数据不出本机。
@@ -35,14 +35,16 @@ from core.metrics_view import fmt as metric_fmt, load_metrics_view  # noqa: E402
 from core.paths import ASSETS, DATA, OUT, ROOT  # noqa: E402
 from core.preprocess import WIN_LEN  # noqa: E402
 from core.rules import (RISK_HIGH, RISK_LOW, VERDICT_RULE_SOURCE, VERDICT_RULE_TEXT,  # noqa: E402
-                        build_diagnostics, motion_summary, ood_check, uncertainty_interval, verdict_of)
+                        attention_steady_stats, build_diagnostics, motion_summary, ood_check,
+                        uncertainty_interval, verdict_of)
 from desktop_theme import (AMBER, AMBER_SOFT, BG_FALLBACK, BLENDER_DIR, CYAN, CYAN_DEEP, DARK_TEXT, DonutChart,
-                            GlassCard, GlassCombo, GlassSlider, GlassSpin, GREEN, HBarWidget, HistogramWidget,
-                            INK, INK2, INK3, INK4, IconToolButton, Pill, PillButton, ROSE, UI_DIR,
+                            GlassCard, GlassCombo, GlassLineEdit, GlassSlider, GlassSpin, GREEN, HBarWidget,
+                            HistogramWidget, INK, INK2, INK3, INK4, IconToolButton, Pill, PillButton, ROSE, UI_DIR,
                             WaveChart, WindowControl, font, icon_pixmap, label, paint_glass_card, register_fonts,
                             screen_dpr, Motion3DPane)
 from inference import InferenceEngine, load_ensemble_weights  # noqa: E402
 from io_utils import read_sensor_csv, read_sensor_csv_bytes  # noqa: E402
+from report_export import write_report  # noqa: E402
 
 LEVEL_COLORS = {"ok": GREEN, "warn": AMBER, "danger": ROSE}
 COMPONENT_MODELS = ("Physics-Huber", "GBR-Huber", "RandomForest", "PGAP-Net")
@@ -54,6 +56,67 @@ POSTER_PATH = BLENDER_DIR / "poster.jpg"
 BACKDROP_PATH = UI_DIR / "backdrop.jpg"
 DEFAULT_SAMPLE = "000"
 FILM_SAMPLE = "020"
+_FORCED_SIZE: tuple[int, int] | None = None
+
+
+class SortableItem(QTableWidgetItem):
+    """表格排序项：按数值/等级键排序而不按显示文本字典序。"""
+
+    def __init__(self, text: str, sort_key):
+        super().__init__(text)
+        self.sort_key = sort_key
+
+    def __lt__(self, other):
+        if isinstance(other, SortableItem):
+            try:
+                return self.sort_key < other.sort_key
+            except Exception:
+                pass
+        return super().__lt__(other)
+
+
+def batch_export_records(rows: list[dict]) -> list[dict]:
+    """把批量结果整理为导出记录（汇总 CSV 与筛选子集导出共用）。"""
+    recs = []
+    for r in rows:
+        rec = {"来源": r["source"], "样例ID": r.get("id") or "", "状态": "读取失败" if r.get("err") else "完成"}
+        if r.get("err"):
+            rec["说明"] = r["err"]
+        else:
+            res = r["res"]
+            ui = r.get("ci") or {}
+            ood = r.get("ood") or {}
+            rec.update({"预测μ": round(float(res["pred_ensemble"]), 5),
+                        "Huber": round(float(res["pred_huber"]), 5), "GBR": round(float(res["pred_gbr"]), 5),
+                        "RF": round(float(res["pred_rf"]), 5),
+                        "PGAP": None if res.get("pred_pgap") is None or not np.isfinite(res["pred_pgap"]) else round(float(res["pred_pgap"]), 5),
+                        "质量风险": round(float(r["q"]), 4), "判定": r["verdict"],
+                        "区间下限": None if ui.get("lo") is None else round(float(ui["lo"]), 5),
+                        "区间上限": None if ui.get("hi") is None else round(float(ui["hi"]), 5),
+                        "OOD": ood.get("label", ""), "基线N": round(float(res["baseline"]), 5),
+                        "耗时_ms": round(float(r["ms"]), 1), "说明": r["note"]})
+        recs.append(rec)
+    return recs
+
+
+def filter_batch_rows(rows: list[dict], query: str = "", review_only: bool = False,
+                      failed_only: bool = False) -> list[dict]:
+    """批量表格筛选：搜索（来源/样例/说明）+ 仅看需复核 + 仅看失败。"""
+    q = (query or "").strip().lower()
+    out = []
+    for r in rows:
+        failed = bool(r.get("err"))
+        if failed_only and not failed:
+            continue
+        if review_only and (failed or float(r.get("q", 0.0)) < RISK_LOW):
+            continue
+        if q:
+            hay = " ".join(str(x) for x in (r.get("source"), r.get("id"), r.get("note"), r.get("err"),
+                                            (r.get("ood") or {}).get("label"))).lower()
+            if q not in hay:
+                continue
+        out.append(r)
+    return out
 
 
 def _weights_text(weights: dict) -> str:
@@ -310,8 +373,7 @@ class PredictPage(QWidget):
         self.win = win
         self.eng: InferenceEngine = win.engine
         self.ds: pd.DataFrame = win.ds
-        fm = self.eng.feat_df[self.eng.feature_cols].astype(float)
-        self.feat_bounds = (fm.quantile(0.01), fm.quantile(0.99))
+        self.feat_bounds = self.eng.feature_bounds()
         self.current_ci = None
         self.current_ood = None
         self.current_raw = None
@@ -321,6 +383,10 @@ class PredictPage(QWidget):
         self.current_label: float | None = None
         self.current_qtruth: int | None = None
         self.current_N: float | None = None
+        self.current_steady: dict | None = None
+        self.current_contrib: dict = {}
+        self._want_contrib = False
+        self._last_req: dict | None = None
         self.ensemble_weights = dict(load_ensemble_weights())
         self._busy = False
         self._worker = None
@@ -345,7 +411,8 @@ class PredictPage(QWidget):
         self.chip = Pill("智能读数 · READING", CYAN, dot=True, size=11, height=28, pad_h=13)
         ctl.addWidget(self.chip)
         ctl.addStretch(1)
-        self.combo = GlassCombo(width=308)
+        self.combo = GlassCombo(width=344, searchable=True)
+        self.combo.setToolTip("可输入样例编号、来源、实验族或“需复核”进行搜索过滤")
         self.combo.currentIndexChanged.connect(self._on_sample_changed)
         ctl.addWidget(self.combo)
         ctl.addWidget(label("N", 11.5, INK3, 600))
@@ -388,6 +455,8 @@ class PredictPage(QWidget):
         side.addWidget(self.sub_line)
         self.ci_line = label("", 11.6, INK3, 500)
         side.addWidget(self.ci_line)
+        self.steady_line = label("", 11.4, INK3, 500)
+        side.addWidget(self.steady_line)
         self.meta_line = label("", 11.2, INK4, 500)
         side.addWidget(self.meta_line)
         side.addStretch(1)
@@ -413,22 +482,43 @@ class PredictPage(QWidget):
             comps.addWidget(wdg)
         comps.addStretch(1)
         left.addLayout(comps)
+        # Top 特征敏感度（仅打开开关后按需计算并显示）
+        self.sens_line = label("", 10.8, INK3, 500)
+        self.sens_line.setVisible(False)
+        left.addWidget(self.sens_line)
 
         # 波形图卡片
         chart_card = GlassCard(radius=24.0, strength=1.0, animate=True)
         cl = QVBoxLayout(chart_card)
-        cl.setContentsMargins(20, 16, 20, 14)
-        cl.setSpacing(6)
+        cl.setContentsMargins(20, 14, 20, 12)
+        cl.setSpacing(5)
         head = QHBoxLayout()
         head.setSpacing(8)
         head.addWidget(label("力信号与稳态注意力区间", 14.5, INK, 600))
-        self.chart_meta = label("", 11.0, INK3, 500)
-        head.addWidget(self.chart_meta)
         head.addStretch(1)
-        self.btn_export_csv = PillButton("导出运动 CSV", "ghost", height=30, size=11.5)
+        self.btn_report = PillButton("导出小报告", "ghost", height=28, size=11.2)
+        self.btn_report.setToolTip("导出可读的 HTML / Markdown 小报告（与 JSON 同源：snapshot_payload）")
+        self.btn_report.clicked.connect(lambda: self.win.export_report())
+        head.addWidget(self.btn_report)
+        self.btn_export_csv = PillButton("导出运动 CSV", "ghost", height=28, size=11.2)
         self.btn_export_csv.clicked.connect(self.win.export_motion_csv)
         head.addWidget(self.btn_export_csv)
         cl.addLayout(head)
+        head2 = QHBoxLayout()
+        head2.setSpacing(8)
+        self.chart_meta = label("", 11.0, INK3, 500)
+        head2.addWidget(self.chart_meta)
+        head2.addStretch(1)
+        self.btn_attn = PillButton("注意力 α", "ghost", height=28, size=11.0, checkable=True)
+        self.btn_attn.setChecked(True)
+        self.btn_attn.setToolTip("显示/隐藏第二 Y 轴注意力曲线（与稳态区间共用琥珀色图例）")
+        self.btn_attn.clicked.connect(self._on_toggle_attention)
+        head2.addWidget(self.btn_attn)
+        self.btn_sens = PillButton("特征敏感度", "ghost", height=28, size=11.0, checkable=True)
+        self.btn_sens.setToolTip("打开后按需计算 Top 特征局部置换敏感度（默认关闭，不增加每次推理开销）")
+        self.btn_sens.clicked.connect(self._on_toggle_sensitivity)
+        head2.addWidget(self.btn_sens)
+        cl.addLayout(head2)
         self.wave = WaveChart()
         cl.addWidget(self.wave, 1)
         left.addWidget(chart_card, 1)
@@ -451,22 +541,32 @@ class PredictPage(QWidget):
         self.film_chip = Pill("CSV 实时驱动", CYAN, dot=False, size=10.5, height=24, pad_h=10)
         vh.addWidget(self.film_chip)
         vh.addStretch(1)
+        self.btn_vectors = PillButton("矢量", "ghost", height=24, size=10.2, checkable=True)
+        self.btn_vectors.setChecked(True)
+        self.btn_vectors.setToolTip("显示/隐藏速度 v 与摩擦力 F_f 矢量叠加（方向与长度来自当前 CSV 重建轨迹）")
+        self.btn_vectors.clicked.connect(self._on_toggle_vectors)
+        vh.addWidget(self.btn_vectors)
         vl.addLayout(vh)
         self.motion3d = Motion3DPane()
         self.motion3d.state_changed.connect(self._on_video_state)
         vl.addWidget(self.motion3d, 1)
         ctrl = QHBoxLayout()
-        ctrl.setSpacing(10)
-        self.btn_play = PillButton("播放", "glass", height=30, size=11.8)
-        self.btn_play.setFixedWidth(74)
+        ctrl.setSpacing(8)
+        self.btn_play = PillButton("播放", "glass", height=30, size=11.5)
+        self.btn_play.setFixedWidth(58)
         self.btn_play.clicked.connect(self._toggle_video)
         ctrl.addWidget(self.btn_play)
+        self.btn_speed = PillButton("1×", "ghost", height=30, size=11.2)
+        self.btn_speed.setFixedWidth(46)
+        self.btn_speed.setToolTip("播放倍速：0.5× / 1× / 2×（仅改变演示速度，轨迹仍由真实 CSV 驱动）")
+        self.btn_speed.clicked.connect(self._toggle_speed)
+        ctrl.addWidget(self.btn_speed)
         self.slider = GlassSlider()
         self.slider.setRange(0, 1000)
         self.slider.sliderMoved.connect(self._on_slider)
         ctrl.addWidget(self.slider, 1)
-        self.time_lab = label("0.0 / 5.0 s", 11.2, INK3, 500)
-        self.time_lab.setFixedWidth(86)
+        self.time_lab = label("0.0 / 5.0 s", 11.0, INK3, 500)
+        self.time_lab.setFixedWidth(78)
         self.time_lab.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         ctrl.addWidget(self.time_lab)
         vl.addLayout(ctrl)
@@ -564,6 +664,8 @@ class PredictPage(QWidget):
         self.combo.blockSignals(False)
         idx = self.combo.findData(DEFAULT_SAMPLE)
         self.combo.setCurrentIndex(max(0, idx))
+        if self.combo.lineEdit() is not None:
+            self.combo.lineEdit().setCursorPosition(0)
 
     # ---------- 交互
     def _on_video_state(self, playing: bool):
@@ -571,6 +673,13 @@ class PredictPage(QWidget):
 
     def _toggle_video(self):
         self.motion3d.toggle()
+
+    def _toggle_speed(self):
+        self.motion3d.cycle_speed()
+        self.btn_speed.setText(self.motion3d.speed_text())
+
+    def _on_toggle_vectors(self, checked: bool):
+        self.motion3d.set_vectors_visible(bool(checked))
 
     def _on_slider(self, v: int):
         self.motion3d.seek(v / 1000.0)
@@ -592,6 +701,10 @@ class PredictPage(QWidget):
         rid = self.combo.itemData(idx)
         if rid is None:
             return
+        # 可搜索下拉选定后把光标归零，避免长文本从右侧滚动导致开头被裁掉
+        if self.combo.lineEdit() is not None:
+            self.combo.lineEdit().deselect()
+            self.combo.lineEdit().setCursorPosition(0)
         if self._busy:
             # 上一次计算尚未完成：还原选择，避免连续触发造成卡顿
             self.combo.blockSignals(True)
@@ -641,12 +754,15 @@ class PredictPage(QWidget):
         return True
 
     def _start_worker(self, raw, known_id, known_baseline, N, truth, source_label,
-                      raw_loader=None, truth_reason: str = ""):
+                      raw_loader=None, truth_reason: str = "", compute_contrib: bool | None = None):
         self._set_busy(True)
+        want_contrib = self._want_contrib if compute_contrib is None else bool(compute_contrib)
+        self._last_req = {"known_id": known_id, "known_baseline": known_baseline, "N": float(N),
+                          "truth": truth, "source_label": source_label, "truth_reason": truth_reason}
         meta = {"truth": truth, "source_label": source_label, "N": float(N),
-                "sample_id": known_id, "truth_reason": truth_reason}
+                "sample_id": known_id, "truth_reason": truth_reason, "compute_contrib": want_contrib}
         w = PredictWorker(self.eng, raw, known_id, known_baseline, N,
-                          meta=meta, raw_loader=raw_loader, parent=self)
+                          meta=meta, raw_loader=raw_loader, parent=self, compute_contrib=want_contrib)
         w.done.connect(self._on_worker_done)
         w.failed.connect(self._on_worker_failed)
         self._worker = w
@@ -658,6 +774,51 @@ class PredictPage(QWidget):
         self.apply_result(payload["res"], payload["raw"], payload["minfo"], payload["N"],
                           truth=payload["truth"], source_label=payload["source_label"],
                           sample_id=payload.get("sample_id"), truth_reason=payload.get("truth_reason", ""))
+        # 若计算期间用户打开了特征敏感度开关，自动按需补算一次
+        if self._want_contrib and not payload.get("compute_contrib") and self.current_raw is not None:
+            QTimer.singleShot(0, self._rerun_with_contrib)
+
+    def _rerun_with_contrib(self):
+        """仅重算当前结果的特征敏感度（后台线程），不改读数值与导出 N。"""
+        req = self._last_req
+        if req is None or self._busy or self.current_raw is None:
+            return
+        self._start_worker(self.current_raw, req["known_id"], req["known_baseline"], self.current_N,
+                           req["truth"], req["source_label"], truth_reason=req["truth_reason"],
+                           compute_contrib=True)
+
+    def _on_toggle_attention(self, checked: bool):
+        self.wave.set_attention_visible(bool(checked))
+
+    def _on_toggle_sensitivity(self, checked: bool):
+        self._want_contrib = bool(checked)
+        if not self._want_contrib:
+            self.current_contrib = {}
+            self.sens_line.setVisible(False)
+            return
+        if self._busy:
+            return
+        if self.current_raw is None or self._last_req is None:
+            self._want_contrib = False
+            self.btn_sens.setChecked(False)
+            self.win.toast.show_msg("请先完成一次读数，再开启特征敏感度")
+            return
+        if self.current_res is not None and self.current_res.get("contrib"):
+            self.current_contrib = dict(self.current_res["contrib"])
+            self._update_sens_line()
+            return
+        self._rerun_with_contrib()
+
+    def _update_sens_line(self):
+        contrib = self.current_contrib or {}
+        if not contrib:
+            self.sens_line.setVisible(False)
+            return
+        top = sorted(contrib.items(), key=lambda kv: abs(float(kv[1])), reverse=True)[:3]
+        txt = "  ｜  ".join(f"{k} {float(v):+.4f}" for k, v in top)
+        self.sens_line.setText("Top 特征敏感度（局部置换 Δμ）：" + txt)
+        self.sens_line.setToolTip("打开“特征敏感度”开关后按需计算；Δμ 为把该特征替换为训练集中位数后的集成读数变化，正负号表示推高/拉低 μ。")
+        self.sens_line.setVisible(True)
 
     def _on_worker_failed(self, msg: str):
         self._worker = None
@@ -703,9 +864,21 @@ class PredictPage(QWidget):
         ui = uncertainty_interval(res, qprob)
         self.current_ci = ui
         cov = ui.get("coverage_measured")
-        cov_txt = f"  ｜  覆盖率实测 {cov * 100:.1f}%（名义 90%）" if cov is not None else ""
-        self.ci_line.setText(f"近似 90% 区间 [{ui['lo']:.4f}, {ui['hi']:.4f}]  ｜  分量分歧 σ={ui['component_std']:.4f}{cov_txt}")
+        cov_txt = f"  ｜  覆盖率实测 {cov * 100:.1f}%" if cov is not None else ""
+        self.ci_line.setText(f"近似 90% 区间 [{ui['lo']:.4f}, {ui['hi']:.4f}]  ｜  σ_分量 {ui['component_std']:.4f}{cov_txt}")
         self.ci_line.setToolTip(ui["note"])
+        # 稳态区间起止时间与注意力落入稳态区的质量占比（规则统一来自 core.rules）
+        alpha = res.get("alpha")
+        st = attention_steady_stats(alpha, float(res["duration"]))
+        self.current_steady = st
+        if st.get("available"):
+            self.steady_line.setText(
+                f"稳态区间 {st['start_s']:.1f}–{st['end_s']:.1f} s  ｜  "
+                f"注意力稳态质量占比 {st['mass_frac'] * 100:.1f}%")
+            self.steady_line.setToolTip("稳态区间由 PGAP-Net 注意力高权段确定（alpha ≥ 稳态阈值 × max）；质量占比 = 稳态段注意力之和 / 全部注意力之和。")
+        else:
+            self.steady_line.setText("稳态区间不可用：无 PGAP 注意力输出")
+            self.steady_line.setToolTip("当前没有可用的 PGAP-Net 后端或注意力权重全零，不绘制稳态带与注意力曲线。")
         known_id = self.current_id
         ood = ood_check(res, known_id=known_id, feature_bounds=self.feat_bounds,
                         baseline_estimated=(known_id is None))
@@ -721,9 +894,21 @@ class PredictPage(QWidget):
         self.c_gb.set_value(f"{res['pred_gbr']:.4f}")
         self.c_rf.set_value(f"{res['pred_rf']:.4f}")
         self.c_pg.set_value("—" if res.get("pred_pgap") is None or not np.isfinite(res.get("pred_pgap", np.nan)) else f"{res['pred_pgap']:.4f}")
-        # 波形图
-        alpha = res.get("alpha")
-        self.wave.set_data(res["force_phys"], alpha if alpha is not None else None, float(res["duration"]))
+        # Top 特征敏感度（仅在开关开启且结果携带 contrib 时显示）
+        self.current_contrib = dict(res.get("contrib") or {}) if self._want_contrib else {}
+        if self._want_contrib:
+            self._update_sens_line()
+        else:
+            self.sens_line.setVisible(False)
+        # 波形图（稳态带使用与规则一致的起止比例；无 alpha 时不画带）
+        band = None
+        if st.get("available") and float(res["duration"]) > 0:
+            band = (st["start_s"] / float(res["duration"]), st["end_s"] / float(res["duration"]))
+        elif alpha is not None:
+            band = (0.0, 0.0)
+        self.wave.set_attention_visible(bool(self.btn_attn.isChecked()))
+        self.wave.set_data(res["force_phys"], alpha if alpha is not None else None, float(res["duration"]),
+                           band=band)
         npts = len(res["force_phys"])
         self.chart_meta.setText(f"重采样 8×{npts}  ｜  时长 {res['duration']:.1f} s  ｜  峰值归一化力 {minfo['peak_force']:.3f}")
         # 质量门
@@ -752,9 +937,11 @@ class PredictPage(QWidget):
         # 3D 运动重建随当前 CSV 的运动学实时更新（复用 Worker 已重建的数组，界面线程不重算）
         sid_label = ("样例 " + str(known_id)) if known_id else source_label[:20]
         self.motion3d.set_data(raw, res["baseline"], float(N_val), res.get("alpha"), sample_label=sid_label,
-                               motion=minfo.get("_motion"))
+                               motion=minfo.get("_motion"), mu=mu)
         self.film_chip.setText("CSV 实时驱动 · " + sid_label)
         self.film_chip._recalc()
+        if hasattr(self, "btn_speed"):
+            self.btn_speed.setText(self.motion3d.speed_text())
         self._tick_time()
         self.win.set_status(f"模型就绪 · {source_label}")
 
@@ -787,6 +974,9 @@ class PredictPage(QWidget):
             },
             "uncertainty": self.current_ci,
             "ood": self.current_ood,
+            "steady": self.current_steady,
+            "feature_sensitivity": {str(k): float(v) for k, v in (self.current_contrib or {}).items()},
+            "feature_version": getattr(self.eng, "feature_version", None),
             "thresholds": {"low": RISK_LOW, "high": RISK_HIGH, "rule": VERDICT_RULE_TEXT, "source": VERDICT_RULE_SOURCE},
             "signal": {"baseline_N": float(res["baseline"]), "dt_s": float(res["dt"]), "duration_s": float(res["duration"]),
                        "n_points": int(res["n_points"]), "resampled_points": int(len(res["force_phys"]))},
@@ -807,6 +997,7 @@ class BatchPage(QWidget):
         self.results: list[dict] = []
         self._busy = False
         self._worker = None
+        self._retry_indices: list[int] | None = None
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self._build()
 
@@ -820,7 +1011,7 @@ class BatchPage(QWidget):
         left.setSpacing(4)
         left.addWidget(Pill("批量分析 · BATCH", CYAN, dot=True, size=11, height=26, pad_h=12))
         left.addWidget(label("批量读数与质量筛查", 27, INK, 600, display=True, tracking=-0.8))
-        left.addWidget(label("一次分析多个 CSV：汇总预测 μ、分量模型、质量风险与判定，并导出结构化 CSV。", 12.5, INK2, 500))
+        left.addWidget(label("一次分析多个 CSV：汇总 μ、质量风险、判定、区间、OOD 与基线，并导出结构化 CSV。", 12.5, INK2, 500))
         head.addLayout(left, 1)
         btns = QHBoxLayout()
         btns.setSpacing(8)
@@ -828,9 +1019,13 @@ class BatchPage(QWidget):
         self.btn_pick.clicked.connect(self.pick_files)
         self.btn_builtin = PillButton(f"分析内置样例 ×{BUILTIN_BATCH_COUNT}", "glass", height=40)
         self.btn_builtin.clicked.connect(self.run_builtin)
+        self.btn_cancel = PillButton("取消", "danger", height=40)
+        self.btn_cancel.setEnabled(False)
+        self.btn_cancel.clicked.connect(self.cancel_run)
         self.btn_export = PillButton("导出汇总 CSV", "glass", height=40)
         self.btn_export.clicked.connect(self.export_csv)
-        btns.addWidget(self.btn_pick); btns.addWidget(self.btn_builtin); btns.addWidget(self.btn_export)
+        btns.addWidget(self.btn_pick); btns.addWidget(self.btn_builtin)
+        btns.addWidget(self.btn_cancel); btns.addWidget(self.btn_export)
         head.addLayout(btns)
         root.addLayout(head)
 
@@ -846,11 +1041,38 @@ class BatchPage(QWidget):
 
         card = GlassCard(radius=24.0, strength=1.0)
         cl = QVBoxLayout(card)
-        cl.setContentsMargins(18, 14, 18, 14)
+        cl.setContentsMargins(18, 12, 18, 12)
         cl.setSpacing(8)
-        cl.addWidget(label("汇总表（双击已知样例可在“智能读数”中查看详情）", 12.5, INK2, 600))
-        self.table = QTableWidget(0, 9)
-        cols = ["来源", "预测 μ", "质量风险", "判定", "Huber", "GBR", "RF", "PGAP", "说明"]
+        top_row = QHBoxLayout()
+        top_row.setSpacing(8)
+        top_row.addWidget(label("汇总表（点击表头排序，双击已知样例可在“智能读数”中查看详情）", 12.2, INK2, 600))
+        top_row.addStretch(1)
+        self.search = GlassLineEdit(placeholder="搜索来源 / 样例 / 说明…", width=206, height=32, size=11.4)
+        self.search.textChanged.connect(self._on_filter_changed)
+        top_row.addWidget(self.search)
+        self.btn_only_review = PillButton("仅看需复核", "ghost", height=30, size=11.0, checkable=True)
+        self.btn_only_review.clicked.connect(self._on_filter_changed)
+        top_row.addWidget(self.btn_only_review)
+        self.btn_only_failed = PillButton("仅看失败", "ghost", height=30, size=11.0, checkable=True)
+        self.btn_only_failed.clicked.connect(self._on_filter_changed)
+        top_row.addWidget(self.btn_only_failed)
+        cl.addLayout(top_row)
+        action_row = QHBoxLayout()
+        action_row.setSpacing(8)
+        self.filter_info = label("", 11.0, INK4, 500)
+        action_row.addWidget(self.filter_info)
+        action_row.addStretch(1)
+        self.btn_retry = PillButton("重试失败项", "ghost", height=28, size=11.0)
+        self.btn_retry.setEnabled(False)
+        self.btn_retry.clicked.connect(self.retry_failed)
+        action_row.addWidget(self.btn_retry)
+        self.btn_export_subset = PillButton("导出需复核/失败", "glass", height=28, size=11.0)
+        self.btn_export_subset.setEnabled(False)
+        self.btn_export_subset.clicked.connect(self.export_subset)
+        action_row.addWidget(self.btn_export_subset)
+        cl.addLayout(action_row)
+        self.table = QTableWidget(0, 12)
+        cols = ["来源", "预测 μ", "质量风险", "判定", "90% 区间", "OOD", "基线 N", "Huber", "GBR", "RF", "PGAP", "说明"]
         self.table.setHorizontalHeaderLabels(cols)
         self.table.verticalHeader().setVisible(False)
         self.table.setShowGrid(False)
@@ -858,13 +1080,18 @@ class BatchPage(QWidget):
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setFocusPolicy(Qt.NoFocus)
+        self.table.setWordWrap(False)
+        self.table.setSortingEnabled(True)
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(QHeaderView.Fixed)
-        widths = [200, 88, 88, 98, 78, 78, 78, 78]
+        hh.setSectionsClickable(True)
+        hh.setSortIndicatorShown(True)
+        hh.setToolTip("点击表头排序：数值列按数值排序，其余按文本/等级")
+        widths = [146, 62, 64, 74, 114, 70, 60, 64, 64, 64, 64]
         for i, w in enumerate(widths):
             self.table.setColumnWidth(i, w)
-        hh.setSectionResizeMode(8, QHeaderView.Stretch)
-        self.table.verticalHeader().setDefaultSectionSize(44)
+        hh.setSectionResizeMode(11, QHeaderView.Stretch)
+        self.table.verticalHeader().setDefaultSectionSize(42)
         pal = self.table.palette()
         pal.setColor(QPalette.Base, QColor(0, 0, 0, 0))
         pal.setColor(QPalette.Window, QColor(0, 0, 0, 0))
@@ -875,11 +1102,12 @@ class BatchPage(QWidget):
             QHeaderView { background-color: transparent; border: none; }
             QHeaderView::section { background-color: rgba(255,255,255,0.085); color: rgba(255,255,255,0.86);
                                    border: none; border-bottom: 1px solid rgba(255,255,255,0.16);
-                                   padding: 8px 6px; font-weight: 600; font-size: 11.5px; }
+                                   padding: 8px 4px; font-weight: 600; font-size: 11.0px; }
+            QHeaderView::section:hover { background-color: rgba(255,255,255,0.14); }
         """)
         self.table.setStyleSheet("""
             QTableWidget { background-color: transparent; border: none; color: white; gridline-color: transparent; outline: 0; }
-            QTableWidget::item { border-bottom: 1px solid rgba(255,255,255,0.08); padding: 4px 8px; color: rgba(255,255,255,0.92); }
+            QTableWidget::item { border-bottom: 1px solid rgba(255,255,255,0.08); padding: 4px 6px; color: rgba(255,255,255,0.92); }
             QTableWidget::item:selected { background-color: rgba(103,232,249,0.16); color: white; }
             QScrollBar:vertical { background: transparent; width: 8px; margin: 2px; }
             QScrollBar::handle:vertical { background: rgba(255,255,255,0.22); border-radius: 4px; min-height: 28px; }
@@ -889,7 +1117,7 @@ class BatchPage(QWidget):
         self.table.cellDoubleClicked.connect(self._open_row)
         cl.addWidget(self.table, 1)
         self.empty_hint = label(f"尚未分析文件。点击右上角“分析内置样例 ×{BUILTIN_BATCH_COUNT}”即可体验批量读数、质量判定与导出；"
-                                "也可以选择自己导出的力传感器 CSV（支持 GBK / UTF-8，按表头关键词识别列）。",
+                                "也可以选择自己导出的力传感器 CSV（支持 GBK / UTF-8，按表头关键词识别列），或将多个 CSV 直接拖入窗口。",
                                 12.0, INK3, 500, wrap=True)
         cl.addWidget(self.empty_hint)
         root.addWidget(card, 1)
@@ -898,6 +1126,14 @@ class BatchPage(QWidget):
         self._busy = busy
         for b in (self.btn_pick, self.btn_builtin, self.btn_export):
             b.setEnabled(not busy)
+        self.btn_cancel.setEnabled(busy)
+        self._sync_action_states()
+
+    def _sync_action_states(self):
+        has_rows = bool(self.results)
+        has_failed = any(r.get("err") for r in self.results)
+        self.btn_retry.setEnabled((not self._busy) and has_failed)
+        self.btn_export_subset.setEnabled((not self._busy) and has_rows)
 
     def pick_files(self):
         if self._busy:
@@ -920,7 +1156,11 @@ class BatchPage(QWidget):
         picks[0] = "000"
         self._start_items([{"kind": "builtin", "id": rid} for rid in picks])
 
-    def _start_items(self, items):
+    def _start_items(self, items, retry_indices: list[int] | None = None):
+        if self._busy:
+            self.win.toast.show_msg("批量分析进行中，请等待完成或先取消")
+            return
+        self._retry_indices = list(retry_indices) if retry_indices else None
         self._set_busy(True)
         N = float(self.win.predict_page.spin.value())
         self.win.toast.show_msg(f"正在分析 {len(items)} 个文件（后台线程，界面不阻塞）…")
@@ -931,14 +1171,38 @@ class BatchPage(QWidget):
         self._worker = w
         w.start()
 
+    def cancel_run(self):
+        w = self._worker
+        if w is not None and w.isRunning():
+            w.requestInterruption()
+            self.btn_cancel.setEnabled(False)
+            self.win.toast.show_msg("正在取消：当前文件完成后停止…")
+
     def _on_batch_done(self, out: list):
+        worker = self._worker
+        cancelled = bool(getattr(worker, "cancelled", False))
         self._worker = None
+        retry_idx = self._retry_indices
+        self._retry_indices = None
+        if retry_idx:
+            merged = list(self.results)
+            for k, idx in enumerate(retry_idx):
+                if k < len(out) and 0 <= idx < len(merged):
+                    merged[idx] = out[k]
+            self.results = merged
+        else:
+            self.results = out
         self._set_busy(False)
-        self.results = out
         self._refresh()
+        if cancelled:
+            done_n = sum(1 for r in self.results if r.get("err") is None)
+            self.win.toast.show_msg(f"已取消：保留已完成 {done_n} 项")
+        else:
+            self.win.toast.show_msg(f"分析完成：{len(self.results)} 个文件")
 
     def _on_batch_failed(self, msg: str):
         self._worker = None
+        self._retry_indices = None
         self._set_busy(False)
         self.win.toast.show_msg("批量分析失败：" + msg[:60])
 
@@ -959,68 +1223,118 @@ class BatchPage(QWidget):
             self.k_ms.set_value(f"{np.mean(ms):.0f} ms" if ms else "—")
         else:
             self.k_mu.set_value("—"); self.k_review.set_value("—"); self.k_ms.set_value("—")
+        self._sync_action_states()
+        self._refresh_table()
+
+    def _on_filter_changed(self, *args):
+        self._refresh_table()
+
+    def _refresh_table(self):
+        """按搜索与筛选重建表格；双击行通过 UserRole 映射回 results 索引。"""
+        if not hasattr(self, "table"):
+            return
+        rows = filter_batch_rows(self.results, self.search.text(), self.btn_only_review.isChecked(),
+                                 self.btn_only_failed.isChecked())
+        n = len(self.results)
+        self.filter_info.setText(f"显示 {len(rows)} / {n} 条" if n else "")
+        self.empty_hint.setVisible(n == 0)
+        id_map = {id(r): i for i, r in enumerate(self.results)}
+        self.table.setSortingEnabled(False)
         self.table.setRowCount(0)
+        ood_rank = {"in": 0, "warn": 1, "out": 2}
         for r in rows:
             i = self.table.rowCount()
             self.table.insertRow(i)
+            orig_idx = id_map.get(id(r), -1)
             if r.get("err"):
-                vals = [r["source"], "—", "—", "读取失败", "—", "—", "—", "—", r["err"]]
-                colors = [None] * 8 + [ROSE]
+                vals = [r["source"], "—", "—", "读取失败", "—", "—", "—", "—", "—", "—", "—", r["err"]]
+                colors = [None] * 12
+                colors[3] = ROSE
+                colors[11] = ROSE
+                keys = [str(r["source"]).lower(), -1.0, -1.0, "读取失败", -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0,
+                        str(r["err"]).lower()]
+                tips = [r["source"], "", "", "读取失败", "", "", "", "", "", "", "", r["err"]]
             else:
                 res = r["res"]
                 pg = res.get("pred_pgap")
                 pg_txt = "—" if pg is None or not np.isfinite(pg) else f"{pg:.4f}"
-                vals = [r["source"], f"{res['pred_ensemble']:.4f}", f"{r['q'] * 100:.1f}%", r["verdict"],
-                        f"{res['pred_huber']:.4f}", f"{res['pred_gbr']:.4f}", f"{res['pred_rf']:.4f}", pg_txt, r["note"]]
+                ui = r.get("ci") or {}
+                ood = r.get("ood") or {}
+                lo, hi = ui.get("lo"), ui.get("hi")
+                iv_txt = f"{lo:.4f}–{hi:.4f}" if lo is not None and hi is not None else "—"
+                ood_txt = str(ood.get("label") or "—")
+                vals = [r["source"], f"{res['pred_ensemble']:.4f}", f"{r['q'] * 100:.1f}%", r["verdict"], iv_txt,
+                        ood_txt, f"{res['baseline']:.3f}", f"{res['pred_huber']:.4f}", f"{res['pred_gbr']:.4f}",
+                        f"{res['pred_rf']:.4f}", pg_txt, r["note"]]
                 rcol = LEVEL_COLORS.get(r.get("vkey", "ok"), GREEN)
-                colors = [None, CYAN, rcol, rcol, None, None, None, None, None]
+                ocol = GREEN if ood.get("level") == "in" else (AMBER if ood.get("level") == "warn" else ROSE)
+                colors = [None, CYAN, rcol, rcol, None, ocol, None, None, None, None, None, None]
+                keys = [str(r["source"]).lower(), float(res["pred_ensemble"]), float(r["q"]), r["verdict"],
+                        float(lo) if lo is not None else -1.0, ood_rank.get(str(ood.get("level")), -1),
+                        float(res["baseline"]), float(res["pred_huber"]), float(res["pred_gbr"]),
+                        float(res["pred_rf"]), float(pg) if pg is not None and np.isfinite(pg) else -1.0,
+                        str(r["note"]).lower()]
+                tips = [r["source"], "", "", "", ui.get("note", ""), ood.get("text", ""), "", "", "", "", "", r["note"]]
             for j, v in enumerate(vals):
-                it = QTableWidgetItem(v)
-                it.setTextAlignment(Qt.AlignCenter if 1 <= j <= 7 else (Qt.AlignVCenter | Qt.AlignLeft))
-                it.setFont(font(11.6 if j == 8 else 12.0, 600 if j in (1, 3) else 500))
+                it = SortableItem(str(v), keys[j])
+                if j == 0:
+                    it.setData(Qt.UserRole, orig_idx)
+                it.setToolTip(tips[j] or str(v))
+                it.setTextAlignment(Qt.AlignCenter if 1 <= j <= 10 else (Qt.AlignVCenter | Qt.AlignLeft))
+                it.setFont(font(10.2 if j == 11 else 11.4, 600 if j in (1, 3) else 500))
                 if colors[j] is not None:
                     c = colors[j]
                     it.setForeground(QBrush(QColor(c.red(), c.green(), c.blue(), 245)))
                 else:
                     it.setForeground(QBrush(QColor(255, 255, 255, 225)))
                 self.table.setItem(i, j, it)
-        self.empty_hint.setVisible(n == 0)
-        if n:
-            self.win.toast.show_msg(f"分析完成：{n} 个文件")
+        self.table.setSortingEnabled(True)
 
     def _open_row(self, row: int, col: int):
-        if row < 0 or row >= len(self.results):
+        item = self.table.item(row, 0)
+        if item is None:
             return
-        rid = self.results[row].get("id")
+        idx = item.data(Qt.UserRole)
+        if idx is None or not (0 <= int(idx) < len(self.results)):
+            return
+        rid = self.results[int(idx)].get("id")
         if rid:
             self.win.show_page(0)
-            idx = self.win.predict_page.combo.findData(rid)
-            if idx >= 0:
-                self.win.predict_page.combo.setCurrentIndex(idx)
+            idx2 = self.win.predict_page.combo.findData(rid)
+            if idx2 >= 0:
+                self.win.predict_page.combo.setCurrentIndex(idx2)
 
-    def export_csv(self):
-        if not self.results:
+    def retry_failed(self):
+        if self._busy:
+            return
+        failed_idx = [i for i, r in enumerate(self.results) if r.get("err")]
+        if not failed_idx:
+            self.win.toast.show_msg("没有失败项需要重试")
+            return
+        items = [self.results[i]["item"] for i in failed_idx if self.results[i].get("item")]
+        if len(items) != len(failed_idx):
+            self.win.toast.show_msg("部分失败项缺少原始来源信息，无法重试")
+            return
+        self._start_items(items, retry_indices=failed_idx)
+
+    def _export_rows(self, rows: list[dict], title: str, default_name: str, toast_prefix: str):
+        if not rows:
             self.win.toast.show_msg("暂无可导出的批量结果")
             return
-        path, _ = QFileDialog.getSaveFileName(self, "导出批量汇总 CSV", str(Path.home() / "frictionlab_batch.csv"), "CSV (*.csv)")
+        path, _ = QFileDialog.getSaveFileName(self, title, str(Path.home() / default_name), "CSV (*.csv)")
         if not path:
             return
-        recs = []
-        for r in self.results:
-            rec = {"来源": r["source"], "样例ID": r.get("id") or "", "状态": "读取失败" if r.get("err") else "完成"}
-            if r.get("err"):
-                rec["说明"] = r["err"]
-            else:
-                res = r["res"]
-                rec.update({"预测μ": round(float(res["pred_ensemble"]), 5),
-                            "Huber": round(float(res["pred_huber"]), 5), "GBR": round(float(res["pred_gbr"]), 5),
-                            "RF": round(float(res["pred_rf"]), 5),
-                            "PGAP": None if res.get("pred_pgap") is None or not np.isfinite(res["pred_pgap"]) else round(float(res["pred_pgap"]), 5),
-                            "质量风险": round(float(r["q"]), 4), "判定": r["verdict"],
-                            "耗时_ms": round(float(r["ms"]), 1), "说明": r["note"]})
-            recs.append(rec)
-        pd.DataFrame(recs).to_csv(path, index=False, encoding="utf-8-sig")
-        self.win.toast.show_msg(f"已导出汇总 CSV：{Path(path).name}")
+        pd.DataFrame(batch_export_records(rows)).to_csv(path, index=False, encoding="utf-8-sig")
+        self.win.toast.show_msg(f"{toast_prefix}（{len(rows)} 条）：{Path(path).name}")
+
+    def export_csv(self):
+        self._export_rows(self.results, "导出批量汇总 CSV", "frictionlab_batch.csv", "已导出汇总 CSV")
+
+    def export_subset(self):
+        rows = [r for r in self.results
+                if r.get("err") or (r.get("res") is not None and float(r.get("q", 0.0)) >= RISK_LOW)]
+        self._export_rows(rows, "导出需复核/失败子集 CSV", "frictionlab_batch_review_or_failed.csv",
+                          "已导出需复核/失败子集")
 
 
 # ============================================================================= 页面 3：数据总览
@@ -1208,6 +1522,51 @@ class ModelPage(QWidget):
         head.addWidget(label("四类界面输出分别来自物理特征集成、PGAP-Net 与传统信号规则；结果可追溯、可复现，3D 影片明确标注为名义位移重建。", 12.5, INK2, 500))
         root.addLayout(head)
 
+        # 真实运行状态条：推理后端 / 模型加载耗时 / 特征版本 / 关键工件哈希（启动时由引擎实测）
+        eng = getattr(self.win, "engine", None)
+        if hasattr(eng, "backend_status"):
+            st = eng.backend_status()
+        else:
+            st = {"backend": "none", "label": "不可用（仅经典模型）", "n_models": 0, "available": False}
+        load_s = getattr(eng, "load_elapsed_s", None)
+        fv = getattr(eng, "feature_version", None) or "—"
+        hashes = dict(getattr(eng, "artifact_hashes", {}) or {})
+        short_names = [("ensemble_weights", "权重"), ("feature_meta", "特征"), ("rf_quality", "RF质量"),
+                       ("pgap_pt", "PGAP-pt"), ("pgap_onnx", "PGAP-onnx")]
+        hash_parts = [f"{name} {hashes[k]}" for k, name in short_names if k in hashes]
+        hash_txt = " · ".join(hash_parts) if hash_parts else "—"
+        hash_tip = "\n".join(f"{k}: {v}" for k, v in hashes.items()) or "无可用工件哈希"
+        self.status_info = {"backend": st, "load_s": load_s, "feature_version": fv, "hashes": hashes}
+        st_card = GlassCard(radius=18.0, strength=0.88)
+        st_lay = QHBoxLayout(st_card)
+        st_lay.setContentsMargins(16, 6, 16, 6)
+        st_lay.setSpacing(20)
+
+        def status_block(cap: str, val: str, col: QColor = INK, tip: str = ""):
+            col_v = QVBoxLayout()
+            col_v.setContentsMargins(0, 0, 0, 0)
+            col_v.setSpacing(0)
+            col_v.addWidget(label(cap, 9.6, INK4, 500))
+            vlab = label(val, 11.4, col, 600)
+            if tip:
+                vlab.setToolTip(tip)
+            col_v.addWidget(vlab)
+            return col_v, vlab
+
+        bcol, self.st_backend = status_block("推理后端", st["label"], GREEN if st.get("available") else AMBER,
+                                             f"backend={st.get('backend')}，PGAP-Net 模型数={st.get('n_models')}")
+        st_lay.addLayout(bcol)
+        lcol, self.st_load = status_block("模型加载耗时", f"{load_s:.2f} s" if load_s is not None else "—", INK)
+        st_lay.addLayout(lcol)
+        fcol, self.st_feature = status_block("特征版本", str(fv), CYAN)
+        st_lay.addLayout(fcol)
+        st_lay.addStretch(1)
+        hcol, self.st_hash = status_block("关键工件哈希（SHA256 前 12 位）", hash_txt, INK2, hash_tip)
+        self.st_hash.setFont(font(10.0, 500, mono=True))
+        self.st_hash.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        st_lay.addLayout(hcol)
+        root.addWidget(st_card)
+
         row1 = QHBoxLayout()
         row1.setSpacing(12)
         m_card = GlassCard(radius=24.0, animate=True)
@@ -1313,7 +1672,7 @@ class ModelPage(QWidget):
         abl.setSpacing(6)
         abl.addWidget(label("3D 重建与素材来源", 14.0, INK, 600))
         notes = [
-            ("3D 重建", "桌面 3D 视口随当前样例 / 上传 CSV 实时重建滑块位姿、轨迹与推力箭头（30 fps · 名义位移演示，非真实计量）。"),
+            ("3D 重建", "桌面 3D 视口随当前样例 / 上传 CSV 实时重建滑块位姿、接触轨迹、速度与摩擦力矢量（30 fps · 名义位移演示，非真实计量）。"),
             ("Blender 参考片", "Blender 5.3 Cycles OptiX 渲染 150 帧 720p 概念片（样例 020），可点击下方按钮播放。"),
             ("CC0 素材", "HDRI：Poly Haven「studio_kontrast_04」；PBR 贴图：ambientCG「Ice003」「Metal011」。"),
             ("界面与字体", "PyQt5 自绘液态玻璃组件；Inter / Inter Tight（SIL OFL）与 3D 玻璃图标；背景为 Blender 渲染帧虚化图。"),
@@ -1360,6 +1719,7 @@ class MainWindow(QWidget):
         if icon_file.exists():
             self.setWindowIcon(QIcon(str(icon_file)))
         self.setMinimumSize(1180, 740)
+        self.setAcceptDrops(True)
         self._bg_scaled: QPixmap | None = None
         self._bg_src = QPixmap(str(BACKDROP_PATH)) if BACKDROP_PATH.exists() else QPixmap()
         self._build_ui()
@@ -1370,10 +1730,13 @@ class MainWindow(QWidget):
     def _fit_to_screen(self):
         scr = QApplication.primaryScreen()
         avail = scr.availableGeometry() if scr else QRect(0, 0, 1440, 900)
-        w = min(1440, max(1180, avail.width() - 48))
-        h = min(900, max(740, avail.height() - 60))
+        if _FORCED_SIZE is not None:
+            w, h = _FORCED_SIZE
+        else:
+            w = min(1440, max(1180, avail.width() - 48))
+            h = min(900, max(740, avail.height() - 60))
         self.resize(w, h)
-        self.move(avail.x() + (avail.width() - w) // 2, avail.y() + (avail.height() - h) // 2)
+        self.move(avail.x() + max(0, (avail.width() - w) // 2), avail.y() + max(0, (avail.height() - h) // 2))
 
     # ---------- UI
     def _build_ui(self):
@@ -1559,6 +1922,55 @@ class MainWindow(QWidget):
         p.drawPath(path)
         p.end()
 
+    # ---------- 拖拽导入
+    def dragEnterEvent(self, e):
+        md = e.mimeData()
+        if md.hasUrls() and any(u.toLocalFile().lower().endswith(".csv") for u in md.urls()):
+            e.acceptProposedAction()
+        else:
+            e.ignore()
+
+    def dropEvent(self, e):
+        paths = [u.toLocalFile() for u in e.mimeData().urls() if u.toLocalFile()]
+        if self.handle_dropped_paths(paths):
+            e.acceptProposedAction()
+        else:
+            e.ignore()
+
+    def handle_dropped_paths(self, paths: list[str]) -> bool:
+        """拖入 CSV：单个进入读数页，多个进入批量页；忙碌时明确提示而不是静默丢弃。"""
+        csvs = [Path(p) for p in paths if str(p).lower().endswith(".csv")]
+        if not csvs:
+            self.toast.show_msg("仅支持拖入 .csv 文件")
+            return False
+        if len(csvs) == 1:
+            if getattr(self.predict_page, "_busy", False):
+                self.show_page(0)
+                self.toast.show_msg("正在计算当前样例，请稍候再拖入文件")
+                return False
+            p = csvs[0]
+            try:
+                raw = read_sensor_csv_bytes(p.read_bytes(), source=p.name)
+            except Exception as exc:
+                self.show_page(0)
+                self.toast.show_msg(f"读取失败：{exc}")
+                return False
+            self.show_page(0)
+            started = self.predict_page.predict_uploaded(raw, p.name, float(self.predict_page.spin.value()))
+            if started:
+                self.toast.show_msg(f"已拖入 {p.name}，正在后台推理（界面不阻塞）…")
+            return started
+        if getattr(self.batch_page, "_busy", False):
+            self.show_page(1)
+            self.toast.show_msg("批量分析进行中，请等待完成或先取消")
+            return False
+        if len(csvs) > BATCH_MAX_FILES:
+            self.toast.show_msg(f"单次最多分析 {BATCH_MAX_FILES} 个文件，已截取前 {BATCH_MAX_FILES} 个")
+            csvs = csvs[:BATCH_MAX_FILES]
+        self.show_page(1)
+        self.batch_page._start_items([{"kind": "file", "path": str(p), "name": p.name} for p in csvs])
+        return True
+
     # ---------- 导入 / 导出
     def import_csv(self):
         if getattr(self.predict_page, "_busy", False):
@@ -1591,6 +2003,24 @@ class MainWindow(QWidget):
             return
         Path(path).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         self.toast.show_msg(f"已导出 JSON 报告：{Path(path).name}")
+
+    def export_report(self):
+        """导出可读小报告（HTML / Markdown），数据源同样是 snapshot_payload。"""
+        payload = self.predict_page.snapshot_payload()
+        if payload is None:
+            self.toast.show_msg("当前没有可导出的读数")
+            return
+        sid = payload.get("sample_id") or "report"
+        default = str(Path.home() / f"frictionlab_{sid}_report.html")
+        path, selected = QFileDialog.getSaveFileName(
+            self, "导出单次读数小报告", default, "HTML 报告 (*.html);;Markdown 报告 (*.md)")
+        if not path:
+            return
+        p = Path(path)
+        if p.suffix.lower() not in (".html", ".htm", ".md", ".markdown"):
+            p = p.with_suffix(".md" if "Markdown" in (selected or "") else ".html")
+        write_report(payload, p)
+        self.toast.show_msg(f"已导出小报告：{p.name}")
 
     def export_motion_csv(self):
         minfo = self.predict_page.current_minfo
@@ -1708,7 +2138,7 @@ class PredictWorker(QThread):
     failed = pyqtSignal(str)
 
     def __init__(self, engine, raw, known_id=None, known_baseline=None, normal_force=3.85, meta=None,
-                 raw_loader=None, parent=None):
+                 raw_loader=None, parent=None, compute_contrib: bool = False):
         super().__init__(parent)
         self.engine = engine
         self.raw = raw
@@ -1717,6 +2147,7 @@ class PredictWorker(QThread):
         self.known_baseline = known_baseline
         self.normal_force = float(normal_force)
         self.meta = meta or {}
+        self.compute_contrib = bool(compute_contrib)
 
     def run(self):
         try:
@@ -1724,7 +2155,7 @@ class PredictWorker(QThread):
             if raw is None and self.raw_loader is not None:
                 raw = self.raw_loader()
             res = self.engine.predict(raw, known_id=self.known_id, known_baseline=self.known_baseline,
-                                      normal_force=self.normal_force)
+                                      normal_force=self.normal_force, compute_contrib=self.compute_contrib)
             minfo = motion_summary(raw, res["baseline"], self.normal_force)
             self.done.emit({"res": res, "raw": raw, "minfo": minfo, **self.meta})
         except Exception as exc:  # pragma: no cover
@@ -1743,13 +2174,24 @@ class BatchWorker(QThread):
         self.engine = engine
         self.items = items
         self.normal_force = float(normal_force)
+        self.cancelled = False
+
+    def _decision(self, res: dict, rid, source: str, ms: float, note: str, item: dict, bounds) -> dict:
+        q = float(res["quality_prob"])
+        verdict, vkey = verdict_of(q)
+        ui = uncertainty_interval(res, q)
+        ood = ood_check(res, known_id=rid, feature_bounds=bounds, baseline_estimated=(rid is None))
+        return {"source": source, "id": rid, "res": res, "q": q, "verdict": verdict, "vkey": vkey,
+                "ms": ms, "note": note, "err": None, "ci": ui, "ood": ood, "item": item}
 
     def run(self):
         out = []
         try:
             total = len(self.items)
+            bounds = self.engine.feature_bounds() if hasattr(self.engine, "feature_bounds") else None
             for idx, it in enumerate(self.items):
                 if self.isInterruptionRequested():
+                    self.cancelled = True
                     break
                 name = it.get("id") or it.get("name", "")
                 self.progress.emit(idx + 1, total, str(name))
@@ -1762,16 +2204,13 @@ class BatchWorker(QThread):
                         try:
                             raw = read_sensor_csv_bytes(pth.read_bytes(), source=pth.name)
                         except Exception as exc:
-                            out.append({"source": pth.name, "id": None, "err": f"读取失败：{exc}"})
+                            out.append({"source": pth.name, "id": None, "err": f"读取失败：{exc}", "item": it})
                             continue
                         t0 = time.time()
                         res = self.engine.predict(raw, known_id=None, known_baseline=None,
                                                   normal_force=self.normal_force)
                         ms = (time.time() - t0) * 1000
-                        q = float(res["quality_prob"])
-                        verdict, vkey = verdict_of(q)
-                        out.append({"source": pth.name, "id": None, "res": res, "q": q, "verdict": verdict, "vkey": vkey,
-                                    "ms": ms, "note": "上传文件，基线为启发式估计", "err": None})
+                        out.append(self._decision(res, None, pth.name, ms, "上传文件，基线为启发式估计", it, bounds))
                     else:
                         rid = it["id"]
                         row = self.engine.ds_df.loc[self.engine.ds_df["id"] == rid].iloc[0]
@@ -1781,17 +2220,14 @@ class BatchWorker(QThread):
                         res = self.engine.predict(raw, known_id=rid, known_baseline=float(row["基线F_N"]),
                                                   normal_force=self.normal_force)
                         ms = (time.time() - t0) * 1000
-                        q = float(res["quality_prob"])
-                        verdict, vkey = verdict_of(q)
                         mu_label = float(row["摩擦系数mu"])
                         err = float(res["pred_ensemble"]) - mu_label
                         note = (f"{row['实验族']} ｜ 标签 {mu_label:.4f} ｜ 误差 {err:+.4f}" if np.isfinite(mu_label)
                                 else f"{row['实验族']} ｜ 标签 μ 无效（非数值），不计算误差")
-                        out.append({"source": source, "id": rid, "res": res, "q": q,
-                                    "verdict": verdict, "vkey": vkey, "ms": ms, "note": note, "err": None})
+                        out.append(self._decision(res, rid, source, ms, note, it, bounds))
                 except Exception as exc:
                     out.append({"source": source, "id": item_id,
-                                "err": f"分析失败：{type(exc).__name__}: {exc}"})
+                                "err": f"分析失败：{type(exc).__name__}: {exc}", "item": it})
                     continue
             self.done.emit(out)
         except Exception as exc:  # pragma: no cover
@@ -1955,14 +2391,24 @@ def _run_onboarding(win: "MainWindow", cfg: dict):
 
 
 def main():
+    global _FORCED_SIZE
     shots_dir = None
     if "--shots" in sys.argv:
         i = sys.argv.index("--shots")
         if i + 1 < len(sys.argv):
             shots_dir = Path(sys.argv[i + 1])
+    if "--size" in sys.argv:
+        i = sys.argv.index("--size")
+        if i + 1 < len(sys.argv):
+            try:
+                w_txt, h_txt = sys.argv[i + 1].lower().replace("×", "x").split("x")
+                _FORCED_SIZE = (int(w_txt), int(h_txt))
+            except Exception:
+                _FORCED_SIZE = None
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
-    if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy"):
+    # offscreen 截图环境使用整数缩放因子（1× / 2×），保证抓图尺寸确定；真实桌面保留 PassThrough 清晰缩放
+    if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy") and os.environ.get("QT_QPA_PLATFORM", "").lower() != "offscreen":
         try:
             QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
         except Exception:

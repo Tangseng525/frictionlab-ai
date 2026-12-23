@@ -12,6 +12,7 @@
 - 依赖分层：`requirements-app.txt`（轻量运行时，无 PyTorch，使用 ONNX Runtime 5 折 PGAP-Net）/ `requirements-dev.txt`（训练+报告+测试）/ `requirements-lock.txt`（锁定版本）；桌面端在无 PyTorch 环境自动切换 ONNX，数值与 PyTorch 一致（<1e-6）
 - 质量保障：`pytest -q`（规则单测 + 固定输入→固定输出回归 + PyTorch/ONNX 一致性 + 标题栏/工具按钮点击 + 3D 视口素材与数据更新 + 批量失败隔离/导出 N 一致性/阈值单一来源 + offscreen UI 冒烟）；`ruff check src tests` 静态检查；GitHub Actions 配置见仓库 `.github/workflows/ci.yml`
 - 3D 视口素材：`assets/blender/viewport_plate.jpg`（冰面背景板）、`viewport_slider.png`（透明金属滑块）、`viewport_reflection.png`（冰面倒影）、`viewport_meta.json`（轨道投影与光点）；重新生成：`blender -b --factory-startup -P src/blender_scene.py -- --mode viewport --res 2000x900 --samples 128` 后执行 `python src/make_viewport_assets.py`；PPT 素材：`python src/make_ppt_assets.py`
+- 界面截图产出：`python src/make_screenshots.py`（offscreen 1280×800 标准组写入 `06_截图/01_智能读数.png`–`04_模型与说明.png`，高 DPI 2× 组写入 `06_截图/hdpi/*@2x.png`），不再手工改名；缺素材时 3D 视口自动走程序化兜底画面（冰面透视、滑块、轨迹、矢量与 HUD），低配无 GPU 同样可读
 - 可选重新打包：`pip install -r requirements-app.txt pyinstaller && python packaging\build_exe.py`（输出 `dist/FrictionLabAI/FrictionLabAI.exe`，含图标、版本信息 2.1.0.0 与首次运行引导；打包目录约 400MB，属构建产物、未纳入 Git，克隆仓库后可用此命令重新生成）。可用 `python packaging/build_exe.py --selftest` 验证关键数据/模型/指标文件是否齐全。
 
 ## 2. 数据获取与放置
@@ -72,9 +73,11 @@
     ├── core/                 共享核心：paths.py（路径）+ rules.py（阈值/诊断/不确定性/OOD/运动摘要）+ preprocess.py（预处理/基线/质量标签）+ metrics_view.py（指标展示字典）
     ├── legacy/               归档的旧版 Streamlit 网页演示（诊断委托 core.rules）
     ├── motion3d.py           基于 CSV 的名义位移/微动重建（Plotly 场景 + 运动学摘要）
-    ├── motion3d_pane.py      CSV 实时 3D 运动视口：Cycles 背景板/透明滑块/倒影 + 固定机位直线滑行、实时阴影、LED 辉光、冰尘与流光
-    ├── desktop_theme.py      液态玻璃视觉系统与自绘组件：玻璃卡片、波纹图、环形图、直方图、水平条、标题栏控制
-    ├── desktop_app.py        本地桌面工作台（PyQt5：智能读数 / 批量分析 / 数据总览 / 模型与说明；QThread 后台加载与推理、首次引导、快捷键）
+    ├── motion3d_pane.py      CSV 实时 3D 运动视口：Cycles 背景板/透明滑块/倒影 + 冰面纹理、运动拖尾、速度/摩擦力矢量、播放/暂停/进度/倍速、μ/速度/位移状态角标与程序化兜底画面
+    ├── desktop_theme.py      液态玻璃视觉系统与自绘组件：玻璃卡片、波纹图（双 Y 轴注意力曲线/共享图例）、环形图、直方图、水平条、可搜索下拉与标题栏控制
+    ├── desktop_app.py        本地桌面工作台（PyQt5：智能读数 / 批量分析 / 数据总览 / 模型与说明；QThread 后台加载与推理、CSV 拖拽导入、批量筛选/排序/取消/重试/子集导出、HTML/Markdown 小报告、首次引导、快捷键）
+    ├── report_export.py      单次读数 Markdown / HTML 小报告渲染（直接复用 snapshot_payload）
+    ├── make_screenshots.py   统一生成 06_截图 四页截图（1280×800 标准组 + 高 DPI 2× 组，免手工改名）
     ├── export_pgap_onnx.py   导出 PGAP-Net 5 折 ONNX 与标准化统计量（无 PyTorch 兜底推理）
     ├── blender_scene.py      Blender 5.3 场景脚本（Cycles OptiX：150 帧参考影片 + `--mode viewport` 视口素材）
     ├── make_viewport_assets.py  视口素材后期：辉光/分级/暗角、滑块裁切、冰面倒影与投影元数据
@@ -117,8 +120,11 @@ python src/fft_v2_experiment.py
 # 8) 重绘出版级图表（报告/PPT 共用）
 python src/make_figures.py
 
-# 9) 启动本地桌面工作台（推荐；或双击 启动工作台.bat）
+# 9) 启动本地桌面工作台（推荐；或双击 启动工作台.bat；可用 --shots <dir> --size 1280x800 自动逐页截图）
 python src/desktop_app.py
+
+# 可选：重新生成 06_截图 四页界面截图（1280×800 + 高 DPI 2×）
+python src/make_screenshots.py
 
 # 可选：归档的旧版网页演示（非主要交付入口）
 streamlit run src/legacy/streamlit_app.py

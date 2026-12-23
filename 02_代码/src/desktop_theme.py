@@ -18,8 +18,8 @@ from PyQt5.QtCore import (QEvent, QObject, QPoint, QPointF, QPropertyAnimation, 
                           QTimer, QVariantAnimation, Qt, pyqtSignal, QEasingCurve)
 from PyQt5.QtGui import (QBrush, QColor, QCursor, QFont, QFontDatabase, QImage, QLinearGradient,
                          QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient, QIcon)
-from PyQt5.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QPushButton,
-                             QSizePolicy, QSlider, QVBoxLayout, QWidget, QSpacerItem)
+from PyQt5.QtWidgets import (QApplication, QComboBox, QCompleter, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel,
+                             QLineEdit, QPushButton, QSizePolicy, QSlider, QVBoxLayout, QWidget, QSpacerItem)
 
 SRC = Path(__file__).resolve().parent
 if str(SRC) not in sys.path:
@@ -166,7 +166,6 @@ def paint_glass_card(p: QPainter, rect: QRectF, radius: float = 24.0, strength: 
     p.drawLine(QPointF(rect.left() + radius * 0.9, rect.top() + 1.1),
                QPointF(rect.right() - radius * 0.9, rect.top() + 1.1))
     p.restore()
-    p.restore()
 
 
 class GlassCard(QWidget):
@@ -206,9 +205,12 @@ class PillButton(QPushButton):
     """胶囊玻璃按钮：variant = glass / primary / ghost / danger。"""
 
     def __init__(self, text: str = "", variant: str = "glass", icon: str | QIcon | None = None,
-                 parent=None, height: int = 38, size: float = 13.0, radius: float | None = None):
+                 parent=None, height: int = 38, size: float = 13.0, radius: float | None = None,
+                 checkable: bool = False):
         super().__init__(text, parent)
         self.variant = variant
+        if checkable:
+            self.setCheckable(True)
         self._height = height
         self._radius = radius if radius is not None else height / 2
         self._size = size
@@ -247,12 +249,17 @@ class PillButton(QPushButton):
         path = QPainterPath()
         path.addRoundedRect(r, self._radius, self._radius)
         down = self.isDown()
+        checked = self.isCheckable() and self.isChecked()
         if self.variant == "primary":
             alpha = 245 if self._hover else 228
             if down:
                 alpha = 205
             p.fillPath(path, QColor(255, 255, 255, alpha))
             pen = QPen(QColor(255, 255, 255, 255), 1.0)
+        elif checked:
+            # 开启态：青色玻璃底 + 亮边，明确区分开/关状态
+            p.fillPath(path, QColor(125, 231, 250, 70 if self._hover else 54))
+            pen = QPen(QColor(125, 231, 250, 190), 1.0)
         elif self.variant == "danger":
             p.fillPath(path, QColor(244, 63, 94, 210 if self._hover else 160))
             pen = QPen(QColor(255, 255, 255, 60), 1.0)
@@ -264,7 +271,7 @@ class PillButton(QPushButton):
             if down:
                 p.fillPath(path, QColor(255, 255, 255, 84))
             pen = QPen(QColor(255, 255, 255, 104 if self._hover else 70), 1.0)
-        if self.variant == "primary":
+        if self.variant == "primary" or checked:
             p.setPen(pen)
             p.setBrush(Qt.NoBrush)
             p.drawPath(path)
@@ -282,7 +289,7 @@ class PillButton(QPushButton):
             p.drawLine(QPointF(r.left() + self._radius, r.top() + 1),
                        QPointF(r.right() - self._radius, r.top() + 1))
             p.setClipping(False)
-        color = DARK_TEXT if self.variant == "primary" else INK
+        color = DARK_TEXT if self.variant == "primary" else (CYAN if checked else INK)
         if not self.isEnabled():
             color = QColor(color); color.setAlpha(110)
         p.setPen(color)
@@ -506,8 +513,10 @@ def _chevron_url() -> str | None:
 
 
 class GlassCombo(QComboBox):
-    def __init__(self, parent=None, width: int | None = None, height: int = 38, size: float = 12.5):
+    def __init__(self, parent=None, width: int | None = None, height: int = 38, size: float = 12.5,
+                 searchable: bool = False):
         super().__init__(parent)
+        self._searchable = bool(searchable)
         chev = _chevron_url()
         arrow_rule = (f'QComboBox::down-arrow {{ image: url("{chev}"); width: 12px; height: 12px; }}'
                       if chev else "")
@@ -538,6 +547,80 @@ class GlassCombo(QComboBox):
         view = self.view().window()
         view.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         view.setAttribute(Qt.WA_TranslucentBackground, True)
+        if self._searchable:
+            # 可输入搜索：复用 QComboBox 内置 QCompleter，按“包含”匹配过滤下拉项（如输入 046 / 粗糙 / 需复核）
+            self.setEditable(True)
+            self.setInsertPolicy(QComboBox.NoInsert)
+            le = self.lineEdit()
+            le.setClearButtonEnabled(True)
+            le.setStyleSheet("""
+                QLineEdit { background: transparent; border: none; color: white; padding: 0 2px;
+                            selection-background-color: rgba(103,232,249,0.35); }
+            """)
+            comp = self.completer()
+            if comp is None:
+                comp = QCompleter(self.model(), self)
+                self.setCompleter(comp)
+            comp.setFilterMode(Qt.MatchContains)
+            comp.setCompletionMode(QCompleter.PopupCompletion)
+            comp.setCaseSensitivity(Qt.CaseInsensitive)
+            self._completer = comp
+            comp.activated[str].connect(self._on_completion_activated)
+            le.returnPressed.connect(self._commit_search)
+            le.editingFinished.connect(self._restore_combo_text)
+
+    def _on_completion_activated(self, text: str):
+        """从补全弹窗选中条目后同步索引（即使 Qt 内部信号未更新 currentIndex 也保证生效）。"""
+        idx = self.findText(text)
+        if idx >= 0 and idx != self.currentIndex():
+            self.setCurrentIndex(idx)
+        if idx >= 0:
+            self.setEditText(self.itemText(idx))
+
+    def _commit_search(self):
+        """回车提交当前补全：唯一/首个匹配项即切换样例，避免输入文本与内部索引不一致。"""
+        if self.count() == 0:
+            return
+        comp = getattr(self, "_completer", None)
+        target = comp.currentCompletion() if comp is not None else ""
+        idx = self.findText(target) if target else -1
+        if idx < 0 and comp is not None and comp.completionCount() > 0:
+            idx = self.findText(comp.currentCompletion())
+        if idx >= 0:
+            self.setCurrentIndex(idx)
+            self.setEditText(self.itemText(idx))
+            self.hidePopup()
+
+    def _restore_combo_text(self):
+        """搜索未选中时失焦恢复当前选项文本，避免显示与内部索引不一致的残留输入。"""
+        if self.currentIndex() >= 0 and self.currentText() != self.itemText(self.currentIndex()):
+            self.setEditText(self.itemText(self.currentIndex()))
+
+
+class GlassLineEdit(QLineEdit):
+    """玻璃风格搜索输入框（批量表格搜索等）。"""
+
+    def __init__(self, parent=None, placeholder: str = "", width: int | None = None, height: int = 34,
+                 size: float = 12.0):
+        super().__init__(parent)
+        self.setPlaceholderText(placeholder)
+        self.setFixedHeight(height)
+        if width:
+            self.setFixedWidth(width)
+        self.setFont(font(size, 500))
+        self.setClearButtonEnabled(True)
+        self.setStyleSheet(f"""
+            QLineEdit {{
+                background: rgba(255,255,255,0.11);
+                border: 1px solid rgba(255,255,255,0.22);
+                border-radius: {height // 2}px;
+                padding: 0 12px;
+                color: white;
+                selection-background-color: rgba(103,232,249,0.35);
+            }}
+            QLineEdit:hover {{ background: rgba(255,255,255,0.16); }}
+            QLineEdit:focus {{ border-color: rgba(125,231,250,0.68); background: rgba(255,255,255,0.15); }}
+        """)
 
 
 class GlassSpin(QDoubleSpinBox):
@@ -597,6 +680,7 @@ class WaveChart(QWidget):
         self.force = np.zeros(2)
         self.alpha = np.zeros(2)
         self.has_alpha = False
+        self.show_attention = True
         self.band = None
         self.t_max = 1.0
         self._reveal = 0.0
@@ -634,6 +718,19 @@ class WaveChart(QWidget):
             self._reveal = 1.0
             self.update()
 
+    def set_attention_visible(self, visible: bool):
+        """开关第二 Y 轴注意力曲线；稳态带与图例随 has_alpha 同步，无 alpha 时始终不绘制。"""
+        self.show_attention = bool(visible)
+        self.update()
+
+    def legend_entries(self) -> list[tuple[str, str, QColor]]:
+        """统一图例项：注意力曲线与稳态带共用同一个琥珀色条目，不再出现两个同源图例。"""
+        items: list[tuple[str, str, QColor]] = [("line", "归一化推力 f(t)", QColor(232, 251, 255, 240))]
+        if self.has_alpha:
+            text = "注意力 α(t) · 稳态区间" if self.show_attention else "稳态区间（α 高权）"
+            items.append(("band", text, QColor(251, 191, 36, 235)))
+        return items
+
     @staticmethod
     def _find_band(alpha) -> tuple[float, float]:
         a = np.asarray(alpha, dtype=float)
@@ -649,7 +746,9 @@ class WaveChart(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         w, h = self.width(), self.height()
-        ml, mr, mt, mb = 14, 14, 30, 28
+        show_att = bool(self.has_alpha and self.show_attention)
+        mr = 48 if show_att else 14
+        ml, mt, mb = 14, 36, 28
         x0, x1, y0, y1 = ml, w - mr, mt, h - mb
         pw, ph = max(1, x1 - x0), max(1, y1 - y0)
 
@@ -661,22 +760,21 @@ class WaveChart(QWidget):
         p.setPen(QPen(QColor(255, 255, 255, 34), 1))
         p.drawLine(QPointF(x0, y1), QPointF(x1, y1))
 
-        # 稳态区间高亮（无 alpha 时不绘制稳态带）
+        # 稳态区间高亮（无 alpha 时不绘制稳态带；与注意力曲线共用一份图例）
         if self.has_alpha and self.band is not None:
             b0, b1 = self.band
             bx0, bx1 = x0 + pw * max(0.0, min(1.0, b0)), x0 + pw * max(0.0, min(1.0, b1))
             if bx1 - bx0 > 4:
                 pgrad = QLinearGradient(bx0, 0, bx1, 0)
-                pgrad.setColorAt(0, QColor(251, 191, 36, 8))
-                pgrad.setColorAt(0.5, QColor(251, 191, 36, 34))
-                pgrad.setColorAt(1, QColor(251, 191, 36, 8))
+                pgrad.setColorAt(0, QColor(251, 191, 36, 10))
+                pgrad.setColorAt(0.5, QColor(251, 191, 36, 38))
+                pgrad.setColorAt(1, QColor(251, 191, 36, 10))
                 p.setPen(Qt.NoPen)
                 p.setBrush(QBrush(pgrad))
                 p.drawRoundedRect(QRectF(bx0, y0 + 2, bx1 - bx0, ph - 2), 10, 10)
-                p.setPen(QPen(QColor(251, 191, 36, 90), 1, Qt.DashLine))
+                p.setPen(QPen(QColor(251, 191, 36, 96), 1, Qt.DashLine))
                 p.drawLine(QPointF(bx0, y0 + 3), QPointF(bx0, y1))
                 p.drawLine(QPointF(bx1, y0 + 3), QPointF(bx1, y1))
-                # 稳态区间在图例中统一标注，避免与曲线/图例重叠
 
         if len(self.force) < 2:
             p.end()
@@ -697,8 +795,42 @@ class WaveChart(QWidget):
         fill.lineTo(QPointF(x0, y1))
         fill.closeSubpath()
 
+        # 第二 Y 轴：注意力曲线 α(t)（按自身最大值归一化到右轴；可开关）
+        a_pts: list[QPointF] = []
+        a_max = 0.0
+        if show_att and len(self.alpha) == len(self.t) and len(self.alpha) >= 2:
+            a = np.clip(np.nan_to_num(self.alpha, nan=0.0), 0.0, None)
+            a_max = max(float(a.max()), 1e-9)
+            a_pts = [QPointF(x0 + pw * self.t[i], y1 - ph * (0.05 + 0.90 * float(a[i] / a_max)))
+                     for i in range(len(a))]
+            # 右轴刻度与标题
+            p.setPen(QPen(QColor(255, 255, 255, 34), 1))
+            p.drawLine(QPointF(x1, y0), QPointF(x1, y1))
+            p.setFont(font(9.8, 500))
+            for k, frac in enumerate((0.0, 0.5, 1.0)):
+                yy = y1 - ph * (0.05 + 0.90 * frac)
+                p.setPen(QPen(QColor(251, 191, 36, 84), 1))
+                p.drawLine(QPointF(x1, yy), QPointF(x1 + 4, yy))
+                p.setPen(QColor(253, 215, 130, 205))
+                lab = "0" if k == 0 else f"{a_max * frac:.2f}"
+                p.drawText(QRectF(x1 + 7, yy - 8, 38, 16), Qt.AlignVCenter | Qt.AlignLeft, lab)
+            p.setPen(QColor(253, 215, 130, 214))
+            p.setFont(font(10.0, 600))
+            p.drawText(QRectF(x1 - 10, y0 - 31, 54, 16), Qt.AlignVCenter | Qt.AlignRight, "注意力 α")
+
         p.save()
         p.setClipRect(QRectF(x0 - 2, 0, pw * max(0.0, min(1.0, self._reveal)) + 2, h))
+        if len(a_pts) >= 2:
+            aline = QPainterPath(a_pts[0])
+            for pt in a_pts[1:]:
+                aline.lineTo(pt)
+            for width, alpha in ((5.0, 26), (2.6, 60), (1.6, 228)):
+                pen = QPen(QColor(251, 191, 36, alpha), width)
+                pen.setCapStyle(Qt.RoundCap)
+                pen.setJoinStyle(Qt.RoundJoin)
+                p.setPen(pen)
+                p.setBrush(Qt.NoBrush)
+                p.drawPath(aline)
         fg = QLinearGradient(0, y0, 0, y1)
         fg.setColorAt(0.0, QColor(125, 231, 250, 128))
         fg.setColorAt(0.55, QColor(103, 232, 249, 46))
@@ -727,7 +859,6 @@ class WaveChart(QWidget):
         p.restore()
 
         # x 轴时间刻度
-        p.setPen(QColor(255, 255, 255, 150))
         p.setFont(font(10.5, 500))
         for k in range(5):
             frac = k / 4
@@ -737,24 +868,29 @@ class WaveChart(QWidget):
             p.setPen(QColor(255, 255, 255, 150))
             lab = f"{self.t_max * frac:.1f}s"
             p.drawText(QRectF(xk - 26, y1 + 6, 52, 16), Qt.AlignCenter, lab)
-        # 左上角图例（主曲线；有 alpha 时追加注意力高权区 / 稳态区间带）
+
+        # 统一图例：主曲线 + 单个琥珀色条目（注意力曲线与稳态区间同源合并）
         p.setFont(font(10.8, 500))
-        ly = y0 - 29
-        p.setPen(Qt.NoPen); p.setBrush(QColor(232, 251, 255, 240))
-        p.drawRoundedRect(QRectF(x0, ly + 8, 16, 3), 1.5, 1.5)
-        p.setPen(QColor(255, 255, 255, 214))
-        p.drawText(QRectF(x0 + 22, ly, 118, 18), Qt.AlignVCenter | Qt.AlignLeft, "归一化推力 f(t)")
-        if self.has_alpha:
-            x2 = x0 + 136
-            p.setPen(Qt.NoPen); p.setBrush(QColor(251, 191, 36, 235))
-            p.drawRoundedRect(QRectF(x2, ly + 8, 12, 3), 1.5, 1.5)
-            p.setPen(QColor(255, 255, 255, 214))
-            p.drawText(QRectF(x2 + 17, ly, 140, 18), Qt.AlignVCenter | Qt.AlignLeft, "稳态注意力高权区")
-            x3 = x2 + 146
-            p.setPen(Qt.NoPen); p.setBrush(QColor(251, 191, 36, 70))
-            p.drawRoundedRect(QRectF(x3, ly + 3, 12, 12), 3, 3)
-            p.setPen(QColor(255, 255, 255, 214))
-            p.drawText(QRectF(x3 + 17, ly, 118, 18), Qt.AlignVCenter | Qt.AlignLeft, "PGAP 稳态区间")
+        ly = y0 - 30
+        lx = float(x0)
+        for kind, text, col in self.legend_entries():
+            if kind == "line":
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(col))
+                p.drawRoundedRect(QRectF(lx, ly + 8, 16, 3), 1.5, 1.5)
+                tw = p.fontMetrics().horizontalAdvance(text)
+            else:
+                sw = QRectF(lx, ly + 3, 16, 13)
+                p.setPen(QPen(QColor(251, 191, 36, 190), 1.0))
+                p.setBrush(QColor(251, 191, 36, 58))
+                p.drawRoundedRect(sw, 3.5, 3.5)
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(251, 191, 36, 235))
+                p.drawRoundedRect(QRectF(lx + 1, ly + 8, 14, 3), 1.5, 1.5)
+                tw = p.fontMetrics().horizontalAdvance(text)
+            p.setPen(QColor(255, 255, 255, 218))
+            p.drawText(QRectF(lx + 22, ly, tw + 6, 18), Qt.AlignVCenter | Qt.AlignLeft, text)
+            lx += 22 + tw + 22
         p.end()
 
 
@@ -951,12 +1087,13 @@ class HBarWidget(QWidget):
             p.drawRoundedRect(QRectF(track_x, ty, track_w, 7), 3.5, 3.5)
             frac = max(0.02, min(1.0, val / vmax))
             bw = max(6.0, track_w * frac)
-            g = QLinearGradient(track_x, 0, track_x + bw, 0)
-            c0 = QColor(251, 191, 36) if hl else self.bar_color
-            g.setColorAt(0, QColor(c0.red(), c0.green(), c0.blue(), 225))
-            g.setColorAt(1, QColor(255, 255, 255, 235))
-            p.setPen(Qt.NoPen); p.setBrush(QBrush(g))
-            p.drawRoundedRect(QRectF(track_x, ty, bw, 7), 3.5, 3.5)
+            if val > 0:
+                g = QLinearGradient(track_x, 0, track_x + bw, 0)
+                c0 = QColor(251, 191, 36) if hl else self.bar_color
+                g.setColorAt(0, QColor(c0.red(), c0.green(), c0.blue(), 225))
+                g.setColorAt(1, QColor(255, 255, 255, 235))
+                p.setPen(Qt.NoPen); p.setBrush(QBrush(g))
+                p.drawRoundedRect(QRectF(track_x, ty, bw, 7), 3.5, 3.5)
             p.setPen(INK if hl else INK2)
             p.setFont(font(self._font_size, 600 if hl else 500))
             p.drawText(QRectF(track_x + track_w + 6, y, val_w - 6, rh - 4), Qt.AlignVCenter | Qt.AlignRight, txt)
