@@ -17,16 +17,7 @@ SRC = Path(__file__).resolve().parent
 ROOT = SRC.parent
 sys.path.insert(0, str(SRC))
 from io_utils import read_sensor_csv  # noqa: E402
-from motion3d import reconstruct_motion  # noqa: E402
-
-
-def _smooth(x: np.ndarray, k: int = 5) -> np.ndarray:
-    if len(x) < 3:
-        return x.copy()
-    k = max(1, min(k, len(x)))
-    pad = k // 2
-    xp = np.pad(x, (pad, pad), mode="edge")
-    return np.convolve(xp, np.ones(k) / k, mode="valid")[:len(x)]
+from motion3d import _smooth, reconstruct_motion  # noqa: E402
 
 
 def prepare(sample_id: str = "020", n_frames: int = 150, fps: int = 30) -> Path:

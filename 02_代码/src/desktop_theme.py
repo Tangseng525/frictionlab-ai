@@ -25,6 +25,7 @@ SRC = Path(__file__).resolve().parent
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 from core.paths import ASSETS, ROOT  # noqa: E402
+from core.rules import ATTENTION_STEADY_FRAC  # noqa: E402
 
 ICON_DIR = ASSETS / "icons"
 UI_DIR = ASSETS / "ui"
@@ -498,25 +499,18 @@ class Pill(QLabel):
 
 
 # ----------------------------------------------------------------------------- 表单控件
-def _save_chevron():
-    UI_DIR.mkdir(parents=True, exist_ok=True)
+def _chevron_url() -> str | None:
+    """返回已有下拉箭头素材路径；素材缺失时不落盘，交给 Qt 默认箭头。"""
     path = UI_DIR / "chevron_down.png"
-    if path.exists():
-        return str(path)
-    pm = QPixmap(24, 24); pm.fill(Qt.transparent)
-    p = QPainter(pm); p.setRenderHint(QPainter.Antialiasing)
-    pen = QPen(QColor(255, 255, 255, 230), 2.2); pen.setCapStyle(Qt.RoundCap); pen.setJoinStyle(Qt.RoundJoin)
-    p.setPen(pen)
-    p.drawPolyline(QPointF(6, 9.5), QPointF(12, 15), QPointF(18, 9.5))
-    p.end()
-    pm.save(str(path), "PNG")
-    return str(path)
+    return path.as_posix() if path.exists() else None
 
 
 class GlassCombo(QComboBox):
     def __init__(self, parent=None, width: int | None = None, height: int = 38, size: float = 12.5):
         super().__init__(parent)
-        chev = _save_chevron().replace("\\", "/")
+        chev = _chevron_url()
+        arrow_rule = (f'QComboBox::down-arrow {{ image: url("{chev}"); width: 12px; height: 12px; }}'
+                      if chev else "")
         self.setFixedHeight(height)
         if width:
             self.setFixedWidth(width)
@@ -533,7 +527,7 @@ class GlassCombo(QComboBox):
             }}
             QComboBox:hover {{ background: rgba(255,255,255,0.20); border-color: rgba(255,255,255,0.36); }}
             QComboBox::drop-down {{ border: none; width: 30px; }}
-            QComboBox::down-arrow {{ image: url("{chev}"); width: 12px; height: 12px; }}
+            {arrow_rule}
             QComboBox QAbstractItemView {{
                 background: #0B2438; color: #E9F5FF; border: 1px solid rgba(255,255,255,0.22);
                 border-radius: 12px; outline: 0; padding: 6px; selection-background-color: rgba(103,232,249,0.26);
@@ -602,7 +596,8 @@ class WaveChart(QWidget):
         self.t = np.linspace(0, 1, 2)
         self.force = np.zeros(2)
         self.alpha = np.zeros(2)
-        self.band = (0.3, 0.6)
+        self.has_alpha = False
+        self.band = None
         self.t_max = 1.0
         self._reveal = 0.0
         self._anim = QVariantAnimation(self)
@@ -619,15 +614,19 @@ class WaveChart(QWidget):
     def set_data(self, force, alpha, duration: float, band: tuple[float, float] | None = None, animate: bool = True):
         f = np.asarray(force, dtype=float).copy()
         f[~np.isfinite(f)] = 0.0
+        self.has_alpha = alpha is not None
         a = np.asarray(alpha, dtype=float).copy() if alpha is not None else np.zeros_like(f)
         a[~np.isfinite(a)] = 0.0
         self.force = f
         self.alpha = a
         self.t_max = max(float(duration), 1e-3)
         self.t = np.linspace(0, 1, len(f)) if len(f) > 1 else np.array([0.0, 1.0])
-        if band is None:
-            band = self._find_band(a)
-        self.band = band
+        if not self.has_alpha:
+            self.band = None
+        else:
+            if band is None:
+                band = self._find_band(a)
+            self.band = band
         if animate:
             self._anim.stop()
             self._anim.start()
@@ -640,7 +639,7 @@ class WaveChart(QWidget):
         a = np.asarray(alpha, dtype=float)
         if a.size < 4 or float(np.nanmax(a)) <= 0:
             return (0.35, 0.65)
-        thr = 0.45 * float(np.nanmax(a))
+        thr = ATTENTION_STEADY_FRAC * float(np.nanmax(a))
         idx = np.where(a >= thr)[0]
         if idx.size == 0:
             return (0.35, 0.65)
@@ -662,21 +661,22 @@ class WaveChart(QWidget):
         p.setPen(QPen(QColor(255, 255, 255, 34), 1))
         p.drawLine(QPointF(x0, y1), QPointF(x1, y1))
 
-        # 稳态区间高亮
-        b0, b1 = self.band
-        bx0, bx1 = x0 + pw * max(0.0, min(1.0, b0)), x0 + pw * max(0.0, min(1.0, b1))
-        if bx1 - bx0 > 4:
-            pgrad = QLinearGradient(bx0, 0, bx1, 0)
-            pgrad.setColorAt(0, QColor(251, 191, 36, 8))
-            pgrad.setColorAt(0.5, QColor(251, 191, 36, 34))
-            pgrad.setColorAt(1, QColor(251, 191, 36, 8))
-            p.setPen(Qt.NoPen)
-            p.setBrush(QBrush(pgrad))
-            p.drawRoundedRect(QRectF(bx0, y0 + 2, bx1 - bx0, ph - 2), 10, 10)
-            p.setPen(QPen(QColor(251, 191, 36, 90), 1, Qt.DashLine))
-            p.drawLine(QPointF(bx0, y0 + 3), QPointF(bx0, y1))
-            p.drawLine(QPointF(bx1, y0 + 3), QPointF(bx1, y1))
-            # 稳态区间在图例中统一标注，避免与曲线/图例重叠
+        # 稳态区间高亮（无 alpha 时不绘制稳态带）
+        if self.has_alpha and self.band is not None:
+            b0, b1 = self.band
+            bx0, bx1 = x0 + pw * max(0.0, min(1.0, b0)), x0 + pw * max(0.0, min(1.0, b1))
+            if bx1 - bx0 > 4:
+                pgrad = QLinearGradient(bx0, 0, bx1, 0)
+                pgrad.setColorAt(0, QColor(251, 191, 36, 8))
+                pgrad.setColorAt(0.5, QColor(251, 191, 36, 34))
+                pgrad.setColorAt(1, QColor(251, 191, 36, 8))
+                p.setPen(Qt.NoPen)
+                p.setBrush(QBrush(pgrad))
+                p.drawRoundedRect(QRectF(bx0, y0 + 2, bx1 - bx0, ph - 2), 10, 10)
+                p.setPen(QPen(QColor(251, 191, 36, 90), 1, Qt.DashLine))
+                p.drawLine(QPointF(bx0, y0 + 3), QPointF(bx0, y1))
+                p.drawLine(QPointF(bx1, y0 + 3), QPointF(bx1, y1))
+                # 稳态区间在图例中统一标注，避免与曲线/图例重叠
 
         if len(self.force) < 2:
             p.end()
@@ -737,23 +737,24 @@ class WaveChart(QWidget):
             p.setPen(QColor(255, 255, 255, 150))
             lab = f"{self.t_max * frac:.1f}s"
             p.drawText(QRectF(xk - 26, y1 + 6, 52, 16), Qt.AlignCenter, lab)
-        # 左上角图例（三项：主曲线 / 注意力高权区 / 稳态区间带）
+        # 左上角图例（主曲线；有 alpha 时追加注意力高权区 / 稳态区间带）
         p.setFont(font(10.8, 500))
         ly = y0 - 29
         p.setPen(Qt.NoPen); p.setBrush(QColor(232, 251, 255, 240))
         p.drawRoundedRect(QRectF(x0, ly + 8, 16, 3), 1.5, 1.5)
         p.setPen(QColor(255, 255, 255, 214))
         p.drawText(QRectF(x0 + 22, ly, 118, 18), Qt.AlignVCenter | Qt.AlignLeft, "归一化推力 f(t)")
-        x2 = x0 + 136
-        p.setPen(Qt.NoPen); p.setBrush(QColor(251, 191, 36, 235))
-        p.drawRoundedRect(QRectF(x2, ly + 8, 12, 3), 1.5, 1.5)
-        p.setPen(QColor(255, 255, 255, 214))
-        p.drawText(QRectF(x2 + 17, ly, 140, 18), Qt.AlignVCenter | Qt.AlignLeft, "稳态注意力高权区")
-        x3 = x2 + 146
-        p.setPen(Qt.NoPen); p.setBrush(QColor(251, 191, 36, 70))
-        p.drawRoundedRect(QRectF(x3, ly + 3, 12, 12), 3, 3)
-        p.setPen(QColor(255, 255, 255, 214))
-        p.drawText(QRectF(x3 + 17, ly, 118, 18), Qt.AlignVCenter | Qt.AlignLeft, "PGAP 稳态区间")
+        if self.has_alpha:
+            x2 = x0 + 136
+            p.setPen(Qt.NoPen); p.setBrush(QColor(251, 191, 36, 235))
+            p.drawRoundedRect(QRectF(x2, ly + 8, 12, 3), 1.5, 1.5)
+            p.setPen(QColor(255, 255, 255, 214))
+            p.drawText(QRectF(x2 + 17, ly, 140, 18), Qt.AlignVCenter | Qt.AlignLeft, "稳态注意力高权区")
+            x3 = x2 + 146
+            p.setPen(Qt.NoPen); p.setBrush(QColor(251, 191, 36, 70))
+            p.drawRoundedRect(QRectF(x3, ly + 3, 12, 12), 3, 3)
+            p.setPen(QColor(255, 255, 255, 214))
+            p.drawText(QRectF(x3 + 17, ly, 118, 18), Qt.AlignVCenter | Qt.AlignLeft, "PGAP 稳态区间")
         p.end()
 
 

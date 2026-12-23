@@ -4,13 +4,13 @@
 
 ## 1. 运行环境
 
-- 操作系统：Windows 11（代码本身跨平台，仅 `build_report.py` 末尾调用 Word COM 导出 PDF 为 Windows 专属，可忽略或改用 LibreOffice）
+- 操作系统：Windows 11（代码本身跨平台，`build_report_latex.py` 生成 LaTeX 源码并调用 XeLaTeX 编译 PDF）
 - Python：3.12（Anaconda）
 - 核心依赖：见 [requirements.txt](requirements.txt)。实测版本：torch 2.14.1（CUDA 可用）、scikit-learn 1.5.1、pandas 2.2.2、numpy 1.26.4、scipy 1.13.1、matplotlib 3.9.2、plotly 5.24.1、PyQt5 5.15.10、opencv-python 4.10.0、joblib、python-docx、python-pptx；3D 影片由 Blender 5.3（Cycles OptiX GPU）离线渲染
 - 安装：`pip install -r requirements.txt`（无 GPU 时 PyTorch 自动使用 CPU）
 - 本地桌面工作台（推荐）：优先运行打包版 `dist\FrictionLabAI\FrictionLabAI.exe`（或双击 `启动工作台.bat`，会自动优先调用 exe）；源码运行 `python src/desktop_app.py`。全部推理在本机完成，不需要浏览器与网络
 - 依赖分层：`requirements-app.txt`（轻量运行时，无 PyTorch，使用 ONNX Runtime 5 折 PGAP-Net）/ `requirements-dev.txt`（训练+报告+测试）/ `requirements-lock.txt`（锁定版本）；桌面端在无 PyTorch 环境自动切换 ONNX，数值与 PyTorch 一致（<1e-6）
-- 质量保障：`pytest -q`（规则单测 + 固定输入→固定输出回归 + PyTorch/ONNX 一致性 + 标题栏/工具按钮点击 + 3D 视口素材与数据更新 + offscreen UI 冒烟，共 13 项）；`ruff check src tests` 静态检查；GitHub Actions 配置见仓库 `.github/workflows/ci.yml`
+- 质量保障：`pytest -q`（规则单测 + 固定输入→固定输出回归 + PyTorch/ONNX 一致性 + 标题栏/工具按钮点击 + 3D 视口素材与数据更新 + 批量失败隔离/导出 N 一致性/阈值单一来源 + offscreen UI 冒烟）；`ruff check src tests` 静态检查；GitHub Actions 配置见仓库 `.github/workflows/ci.yml`
 - 3D 视口素材：`assets/blender/viewport_plate.jpg`（冰面背景板）、`viewport_slider.png`（透明金属滑块）、`viewport_reflection.png`（冰面倒影）、`viewport_meta.json`（轨道投影与光点）；重新生成：`blender -b --factory-startup -P src/blender_scene.py -- --mode viewport --res 2000x900 --samples 128` 后执行 `python src/make_viewport_assets.py`；PPT 素材：`python src/make_ppt_assets.py`
 - 可选重新打包：`pip install -r requirements-app.txt pyinstaller && python packaging\build_exe.py`（输出 `dist/FrictionLabAI/FrictionLabAI.exe`，含图标、版本信息 2.1.0.0 与首次运行引导；打包目录约 400MB，属构建产物、未纳入 Git，克隆仓库后可用此命令重新生成）
 
@@ -109,8 +109,8 @@ python src/make_figures.py
 # 8) 启动本地桌面工作台（推荐；或双击 启动工作台.bat）
 python src/desktop_app.py
 
-# 可选：早期网页演示版
-streamlit run src/app.py
+# 可选：归档的旧版网页演示（非主要交付入口）
+streamlit run src/legacy/streamlit_app.py
 ```
 
 可选重新渲染 3D 影片（需要本机 Blender 5.x 与 GPU）：

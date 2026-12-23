@@ -27,12 +27,16 @@ DATA = ROOT / "data"
 OUT = ROOT / "outputs"
 FIG = OUT / "figures"
 sys.path.insert(0, str(SRC))
-from core.rules import build_diagnostics as _core_build_diagnostics  # noqa: E402
+from core.rules import (RISK_HIGH, RISK_LOW, build_diagnostics as _core_build_diagnostics,  # noqa: E402
+                        load_ensemble_weights, verdict_of)
 from inference import InferenceEngine, read_sensor_csv  # noqa: E402
 from io_utils import read_sensor_csv_bytes  # noqa: E402
 from motion3d import build_motion_figure  # noqa: E402
 
 st.set_page_config(page_title="FrictionLab AI", page_icon=None, layout="wide", initial_sidebar_state="expanded")
+
+_WEIGHTS = load_ensemble_weights()
+_WEIGHTS_TEXT = f"Physics-Huber {float(_WEIGHTS['physics_huber']):g} + GBR-Huber {float(_WEIGHTS['gbr_huber']):g}"
 
 COLORS = {
     "primary": "#0E7490", "secondary": "#0EA5E9", "accent": "#D97706",
@@ -464,9 +468,10 @@ def page_predict(ds: pd.DataFrame):
         res = engine.predict(raw, known_id=known_id, known_baseline=known_baseline, normal_force=N_val)
         cost_ms = (time.time() - t0) * 1000
     qprob = float(res["quality_prob"])
-    if qprob < 0.35:
+    _qverdict, _qkey = verdict_of(qprob)
+    if _qkey == "ok":
         qlabel, qcls, qtips = "质量门：可用", "ok", "信号波动/尖峰等风险较低，可直接采用该读数。"
-    elif qprob < 0.65:
+    elif _qkey == "warn":
         qlabel, qcls, qtips = "质量门：建议复核", "warn", "存在一定质量风险，建议结合原始曲线或实验记录复核后再采用。"
     else:
         qlabel, qcls, qtips = "质量门：高风险", "warn", "信号质量风险较高，建议重新测量或人工核对稳态平台。"
@@ -475,7 +480,7 @@ def page_predict(ds: pd.DataFrame):
     st.markdown(f"<div class='fl-result'><div class='label'>MEASUREMENT · {truth_name}</div>"
                 f"<div style='display:flex;align-items:flex-end;gap:22px;flex-wrap:wrap;margin-top:4px'>"
                 f"<div class='mu'>{res['pred_ensemble']:.4f}</div>"
-                f"<div style='padding-bottom:7px'><div class='sub'>集成预测 μ ｜ Physics-Huber 0.6 + GBR-Huber 0.4</div>"
+                f"<div style='padding-bottom:7px'><div class='sub'>集成预测 μ ｜ {_WEIGHTS_TEXT}</div>"
                 f"<div style='margin-top:6px'>{badge}</div></div></div>"
                 f"<div class='meta'>{qtips} ｜ 基线 b = {res['baseline']:.4f} N ｜ 正压力 N = {N_val:.2f} N ｜ 重采样 {len(res['force_phys'])} 点 ｜ 推理耗时 {cost_ms:.0f} ms</div></div>",
                 unsafe_allow_html=True)
@@ -534,10 +539,10 @@ def page_predict(ds: pd.DataFrame):
                 number={"suffix": "%", "font": {"size": 28, "color": COLORS["primary"], "family": "Bahnschrift"}},
                 title={"text": "信号质量风险概率", "font": {"size": 13, "color": COLORS["muted_fg"]}},
                 gauge={"axis": {"range": [0, 100], "showticklabels": False, "ticks": "", "tickwidth": 0},
-                       "bar": {"color": COLORS["secondary"] if qprob < 0.65 else COLORS["destructive"]},
-                       "steps": [{"range": [0, 35], "color": "#D1FAE5"},
-                                 {"range": [35, 65], "color": "#FEF3C7"},
-                                 {"range": [65, 100], "color": "#FEE2E2"}]}))
+                       "bar": {"color": COLORS["secondary"] if qprob < RISK_HIGH else COLORS["destructive"]},
+                       "steps": [{"range": [0, RISK_LOW * 100], "color": "#D1FAE5"},
+                                 {"range": [RISK_LOW * 100, RISK_HIGH * 100], "color": "#FEF3C7"},
+                                 {"range": [RISK_HIGH * 100, 100], "color": "#FEE2E2"}]}))
             fig.update_layout(height=250, margin=dict(l=18, r=18, t=44, b=8), paper_bgcolor="#FFFFFF",
                               font=dict(family="Segoe UI, Microsoft YaHei"))
             st.plotly_chart(fig, use_container_width=True)
@@ -551,7 +556,7 @@ def page_predict(ds: pd.DataFrame):
             plot_layout(fig, "各模型与物理基线读数对比（μ）", 250)
             fig.update_xaxes(title_text="μ", range=[0, max(v for _, v in comp) * 1.25])
             st.plotly_chart(fig, use_container_width=True)
-        st.markdown("<div class='fl-takeaway blue'>质量门约定：风险概率 &lt; 35% 判为可用，35%–65% 建议复核，≥ 65% 判为高风险。质量门用于提示人工复核，不替代计量校准。</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='fl-takeaway blue'>质量门约定：风险概率 &lt; {RISK_LOW * 100:.0f}% 判为可用，{RISK_LOW * 100:.0f}%–{RISK_HIGH * 100:.0f}% 建议复核，≥ {RISK_HIGH * 100:.0f}% 判为高风险。质量门用于提示人工复核，不替代计量校准。</div>", unsafe_allow_html=True)
 
     with tab_explain:
         left, right = st.columns([1.5, 1])
@@ -615,7 +620,8 @@ def page_predict(ds: pd.DataFrame):
             "quality_prob_rf": float(res.get("quality_prob_rf", float("nan"))),
             "quality_prob_pgap": (float(res.get("quality_prob_pgap", float("nan"))) if np.isfinite(res.get("quality_prob_pgap", float("nan"))) else None),
             "duration_s": float(res["duration"]), "dt_s": float(res["dt"]),
-            "motion_summary": {k: (float(v) if isinstance(v, (int, float, np.floating, np.integer)) else v) for k, v in minfo.items() if k != "motion"},
+            "motion_summary": {k: (float(v) if isinstance(v, (int, float, np.floating, np.integer)) else v)
+                               for k, v in minfo.items() if k not in ("motion", "_motion") and not str(k).startswith("_")},
             "metrics": {
                 "f_act_q25": fval("f_act_q25") if np.isfinite(fval("f_act_q25")) else None,
                 "f_plateau_mu": fval("f_plateau_mu") if np.isfinite(fval("f_plateau_mu")) else None,
@@ -734,7 +740,7 @@ def page_batch():
                 raw = read_sensor_csv_bytes(up.getvalue(), source=up.name)
                 res = engine.predict(raw, normal_force=float(N_batch))
                 qp = float(res["quality_prob"])
-                qtag = "可用" if qp < 0.35 else ("建议复核" if qp < 0.65 else "高风险")
+                qtag = verdict_of(qp)[0]
                 rows.append({
                     "文件": up.name, "采样点": int(res["n_points"]), "时长_s": round(float(res["duration"]), 2),
                     "dt_s": round(float(res["dt"]), 3), "预测μ": round(float(res["pred_ensemble"]), 4),
@@ -770,8 +776,8 @@ def page_batch():
             fig3d, minfo = build_motion_figure(raw, baseline=res["baseline"], normal_force=float(N_batch),
                                                pred_mu=res["pred_ensemble"], file_label=sel_name)
         k1, k2, k3, k4 = st.columns(4)
-        k1.markdown(kpi("集成预测 μ", f"{res['pred_ensemble']:.4f}", "Physics-Huber 0.6 + GBR-Huber 0.4"), unsafe_allow_html=True)
-        k2.markdown(kpi("质量风险概率", f"{qp * 100:.1f}%", "低于 35% 可直接采用"), unsafe_allow_html=True)
+        k1.markdown(kpi("集成预测 μ", f"{res['pred_ensemble']:.4f}", _WEIGHTS_TEXT), unsafe_allow_html=True)
+        k2.markdown(kpi("质量风险概率", f"{qp * 100:.1f}%", f"低于 {RISK_LOW * 100:.0f}% 可直接采用"), unsafe_allow_html=True)
         k3.markdown(kpi("有效时长", f"{minfo['duration']:.1f} s", f"{minfo['n_points']} 点重采样"), unsafe_allow_html=True)
         k4.markdown(kpi("峰值牵引尺度", f"{minfo['peak_force']:.4f}", "max((F−b)/N)"), unsafe_allow_html=True)
         st.plotly_chart(fig3d, use_container_width=True, config={"displaylogo": False, "scrollZoom": True})
@@ -812,7 +818,7 @@ def page_about(summary: dict):
 """, unsafe_allow_html=True)
     with c2:
         st.markdown("### 关键结果")
-        test_best = summary.get("e1_best_model", "集成(Physics-Huber 0.6 + GBR-Huber 0.4)")
+        test_best = summary.get("e1_best_model", f"集成({_WEIGHTS_TEXT})")
         st.markdown(f"""
 <div class="fl-card">
 <b>数据规模</b>：229 条独立波形（μ 有效 227；需复核 67）<br>
@@ -842,7 +848,7 @@ python src/deep_models.py --stage main
 python src/pgap_net.py              # PGAP-Net 5 折
 python src/deep_models.py --stage quality
 python src/interpret.py             # E6 可解释性与汇总
-streamlit run src/app.py            # 启动本工作台""", language="bash")
+streamlit run src/legacy/streamlit_app.py   # 启动本工作台（旧版网页演示）""", language="bash")
 
 
 def main():

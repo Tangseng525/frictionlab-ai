@@ -73,7 +73,10 @@ def test_diagnostics_flags_bad_signal():
 def test_motion_summary_from_csv():
     raw = read_sensor_csv(DATA / "raw" / "020.csv")
     ms = motion_summary(raw, 0.0)
-    assert ms["n_points"] == 128 and ms["dt"] > 0 and ms["duration"] > 5
+    assert ms["grid_n_points"] == 128 and ms["grid_dt"] > 0 and ms["duration"] > 5
+    assert ms["raw_n_points"] == len(raw["t"]) and ms["raw_n_points"] > 0 and ms["raw_dt"] > 0
+    assert ms["raw_dt"] != ms["grid_dt"] or ms["raw_n_points"] == ms["grid_n_points"]
     assert 0 < ms["peak_force"] < 1.0
     assert len(ms["motion"]) == 128
+    assert "_motion" in ms and "progress" in ms["_motion"]
     assert {"时间_s", "原始力_N", "物理归一化力_f", "名义推进_0到1"} <= set(ms["motion"].columns)

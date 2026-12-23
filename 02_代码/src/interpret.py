@@ -13,6 +13,7 @@ from scipy.stats import spearmanr
 from sklearn.metrics import mean_absolute_error, r2_score
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core.rules import attention_iou  # noqa: E402
 from models_classic import setup_matplotlib  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,10 +24,6 @@ PRED = OUT / "predictions"
 MODEL_DIR = OUT / "models"
 FIG = OUT / "figures"
 AUDIT = OUT / "audit"
-
-
-def r2_metric(yt, yp):
-    return float(1.0 - np.sum((np.asarray(yt) - np.asarray(yp)) ** 2) / np.sum((np.asarray(yt) - np.mean(yt)) ** 2))
 
 
 def main() -> None:
@@ -49,10 +46,7 @@ def main() -> None:
         sm = steady[i]
         if sm.sum() == 0 or a.sum() <= 0:
             continue
-        pred_mask = a > a.mean()
-        inter = np.logical_and(pred_mask, sm).sum()
-        union = np.logical_or(pred_mask, sm).sum()
-        iou = inter / max(union, 1)
+        iou = attention_iou(a, sm)
         # 注意力的概率质量落在稳态窗内的比例
         mass_in = a[sm].sum() / a.sum()
         # 注意力加权中心 vs 稳态窗中心（归一化位置）
@@ -79,12 +73,13 @@ def main() -> None:
         if cid not in sample_ids:
             sample_ids.append(cid)
     fig, axes = plt.subplots(2, 2, figsize=(11.6, 6.4))
+    w = np.load(DATA / "windows.npz", allow_pickle=True)
+    ids_w = w["ids"].astype(str)
+    force_all = w["force"]
     for ax, cid in zip(axes.ravel(), sample_ids[:4]):
         idx = int(np.where(df["id"].values == cid)[0][0])
-        w = np.load(DATA / "windows.npz", allow_pickle=True)
-        ids_w = w["ids"].astype(str)
         wi = int(np.where(ids_w == cid)[0][0])
-        force = w["force"][wi]
+        force = force_all[wi]
         dur = float(df["duration_s"].iloc[idx])
         tx = np.linspace(0, dur, len(force))
         ax.plot(tx, force, color="#1E40AF", lw=1.4, label="f=(F−b)/N")
@@ -117,11 +112,11 @@ def main() -> None:
     dfp["se"] = (dfp["y_pred"] - dfp["摩擦系数mu"]) ** 2
     by_q = dfp.groupby("quality_label").apply(
         lambda g: pd.Series({"n": len(g), "MAE": g["ae"].mean(), "RMSE": np.sqrt(g["se"].mean()),
-                             "R2": r2_metric(g["摩擦系数mu"], g["y_pred"])}), include_groups=False).reset_index()
+                             "R2": r2_score(g["摩擦系数mu"], g["y_pred"])}), include_groups=False).reset_index()
     by_q.to_csv(MET / "e6_error_by_quality.csv", index=False, encoding="utf-8-sig")
     by_fam = dfp.groupby("实验族").apply(
         lambda g: pd.Series({"n": len(g), "MAE": g["ae"].mean(), "RMSE": np.sqrt(g["se"].mean()),
-                             "R2": r2_metric(g["摩擦系数mu"], g["y_pred"]) if len(g) > 2 else np.nan,
+                             "R2": r2_score(g["摩擦系数mu"], g["y_pred"]) if len(g) > 2 else np.nan,
                              "bias": (g["y_pred"] - g["摩擦系数mu"]).mean()}), include_groups=False).reset_index()
     by_fam = by_fam.sort_values("MAE")
     by_fam.to_csv(MET / "e6_error_by_family.csv", index=False, encoding="utf-8-sig")

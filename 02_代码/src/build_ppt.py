@@ -26,6 +26,7 @@ ASSET = OUT / "ppt_assets"
 PPT_DIR = ROOT.parent / "04_PPT"
 PPT_DIR.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core.rules import RISK_HIGH, RISK_LOW  # noqa: E402
 from team_config import load_team  # noqa: E402
 
 TEAM = load_team()
@@ -539,7 +540,7 @@ rect(s, 8.30, 1.60, 4.31, 3.94, fill=WHITE, line=HAIR, radius=0.13)
 tb(s, 8.50, 1.74, 3.8, 0.26, "输出与来源映射", size=11.6, bold=True, color=MUTED, line_spacing=1.0)
 outputs = [
     ("预测摩擦系数 μ", "Physics-Huber + GBR-Huber 集成；分量模型对照", TEAL),
-    ("质量风险与判定", "RandomForest + PGAP-Net 质量头 + 35% / 65% 阈值", GREEN),
+    ("质量风险与判定", f"RandomForest + PGAP-Net 质量头 + {RISK_LOW * 100:.0f}% / {RISK_HIGH * 100:.0f}% 阈值", GREEN),
     ("稳态注意力区间", "PGAP-Net 弱监督注意力，解释模型关注的稳态段", AMBER),
     ("3D 运动 + 自动诊断", "CSV 运动学重建 + 信号处理与可解释规则", STEEL),
 ]

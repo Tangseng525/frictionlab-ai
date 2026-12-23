@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/Inference-ONNX%20Runtime-005CED" alt="ONNX Runtime">
   <img src="https://img.shields.io/badge/Training-PyTorch%202.14-EE4C2C?logo=pytorch&logoColor=white" alt="PyTorch">
   <img src="https://img.shields.io/badge/3D-Blender%205.3%20Cycles-F5792A?logo=blender&logoColor=white" alt="Blender">
-  <img src="https://img.shields.io/badge/pytest-13%20passed-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/pytest-passing-brightgreen" alt="Tests">
   <a href="https://github.com/Tangseng525/frictionlab-ai/actions/workflows/ci.yml"><img src="https://github.com/Tangseng525/frictionlab-ai/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 </p>
 
@@ -66,7 +66,7 @@
 | **CSV 实时 3D 运动视口** | 按**当前 CSV** 的推进 / 归一化推力实时重建滑块沿轨道的直线滑行、稳态轨迹、推力与时间轴 | Blender Cycles 预渲染冰面背景板、透明金属滑块与冰面倒影；推进曲线平滑且强制单调，固定机位贴冰面直线滑行（微动不驱动可见位移）；Qt 实时叠加接触阴影、LED 辉光、冰尘粒子与流光扫掠，30 fps 约 4 ms/帧 |
 | **可解释性** | PGAP-Net 稳态注意力 `μ = Σ α_t·((F_t − b)/N)` 无自由回归参数，注意力曲线直接回答「模型看的是哪一段」 | 均匀 / 学习 / Oracle 稳态窗对照 R² = 0.020 / 0.307 / 0.686；平均 IoU 0.264 |
 | **本地桌面工作台** | 四页面：智能读数 / 批量分析 / 数据总览 / 模型与说明；无边框液态玻璃界面；JSON / CSV 导出 | PyQt5 + QThread 后台加载与推理；无 PyTorch 环境自动切换 ONNX Runtime 5 折模型；PyInstaller 独立 exe 与首次引导 |
-| **工程化交付** | 共享核心模块、pytest 回归与 UI 冒烟、ruff、GitHub Actions、依赖分层与锁定 | `core/` 单一规则来源；旧版 Streamlit 归档到 `src/legacy/`；13 项测试覆盖规则、固定输入→固定输出、双后端一致性与界面点击/3D 素材 |
+| **工程化交付** | 共享核心模块、pytest 回归与 UI 冒烟、ruff、GitHub Actions、依赖分层与锁定 | `core/` 单一规则来源；旧版 Streamlit 归档到 `src/legacy/`；测试覆盖规则、固定输入→固定输出、双后端一致性、界面点击/3D 素材与批量失败隔离 |
 
 ---
 
@@ -211,7 +211,7 @@ python packaging/build_exe.py
 │   │   ├── blender_scene.py    Blender Cycles 场景、参考影片与视口素材渲染
 │   │   ├── make_viewport_assets.py / make_ppt_assets.py  素材后期与 PPT 图表生成
 │   │   └── build_report_latex.py / build_ppt.py           报告与 PPT 生成
-│   ├── tests/                  13 项 pytest：规则、固定输入→输出回归、双后端一致性、界面点击与 3D 素材、UI 冒烟
+│   ├── tests/                  pytest 测试：规则、固定输入→输出回归、双后端一致性、界面点击与 3D 素材、UI 冒烟
 │   ├── packaging/              PyInstaller 打包脚本、版本信息 2.1.0.0 与图标
 │   ├── data/                   229 条独立波形、v5 标签、96 维特征、重采样张量
 │   ├── assets/                 Blender 影片 / 视口素材、CC0 HDRI 与 PBR 贴图、字体、图标
@@ -243,7 +243,7 @@ python packaging/build_exe.py
 - **独立桌面软件**：PyInstaller `onedir` 打包为 `dist/FrictionLabAI/FrictionLabAI.exe`（内嵌图标、版本信息 `2.1.0.0`、首次运行引导、数据与模型）；推理不依赖 PyTorch —— 缺失时自动切换 ONNX Runtime（5 折 PGAP-Net 与 PyTorch 数值误差 < 1e-6，已在测试中校验）。
 - **非阻塞交互**：模型由 `EngineLoader(QThread)` 后台分步加载并更新启动页进度；单样本读数与批量分析分别在 `PredictWorker` / `BatchWorker` 线程执行（推理引擎加锁）；移除了全局鼠标移动过滤，3D 视口缓存 Blender 背景图层；标题栏按钮接受按下事件，不再被拖动区域吞掉点击。
 - **单一规则来源**：质量阈值（35% / 65%）、自动诊断、近似 90% 区间、OOD 提示与名义位移摘要集中在 `src/core/rules.py`；桌面端、旧版网页与测试共用同一实现，并写入 JSON 导出。
-- **测试与 CI**：`pytest` 共 **13 项** —— 规则单测、固定输入→固定输出回归（样例 000 / 020 的 6 个读数落点）、PyTorch ↔ ONNX 一致性、上传路径确定性、标题栏 / 工具按钮点击、3D 视口素材与数据更新、offscreen UI 冒烟（自动截取 4 页）；`ruff check src tests` 通过；GitHub Actions 见 `.github/workflows/ci.yml`。
+- **测试与 CI**：`pytest` 覆盖规则单测、固定输入→固定输出回归（样例 000 / 020 的读数落点）、PyTorch ↔ ONNX 一致性、上传路径确定性、标题栏 / 工具按钮点击、3D 视口素材与数据更新、批量失败隔离与导出 N 一致性、质量阈值单一来源静态检查、offscreen UI 冒烟（自动截取 4 页）；`ruff check src tests` 通过；GitHub Actions 见 `.github/workflows/ci.yml`。
 - **依赖与锁定**：`requirements-app.txt`（轻量运行时：numpy / pandas / scipy / scikit-learn / PyQt5 / onnxruntime）、`requirements-dev.txt`（训练 + 图表 + 报告 + 测试）、`requirements.txt`（兼容入口）、`requirements-lock.txt`（实测版本锁定）。
 - **安全与健壮性**：`torch.load(..., weights_only=True)` 加载检查点；推理引擎线程锁；启动异常写入 `%LOCALAPPDATA%/FrictionLabAI/frictionlab.log`；上传基线启发式与 OOD 状态在界面显式标注。
 

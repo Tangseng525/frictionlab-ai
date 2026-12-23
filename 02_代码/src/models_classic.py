@@ -32,6 +32,8 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import QuantileTransformer, StandardScaler
 from sklearn.svm import SVR
 
+from core.rules import load_ensemble_weights
+
 warnings.filterwarnings("ignore")
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
@@ -238,11 +240,13 @@ def main() -> None:
               "RMSE_mean": b0["RMSE"], "RMSE_std": 0.0, "R2_mean": b0["R2"], "R2_std": 0.0,
               "MAPE_mean": b0["MAPE"], "MAPE_std": 0.0, "Spearman_mean": b0["Spearman"], "fit_time_mean": 0.0}
 
-    # 集成模型：Physics-Huber 0.6 + GBR-Huber 0.4（同为梯度提升树/物理特征互补）
-    ens_names = "集成(Physics-Huber 0.6 + GBR-Huber 0.4)"
+    # 集成模型：Physics-Huber + GBR-Huber（权重来自 ensemble_weights.json，缺失时回退 0.6 / 0.4）
+    ens_w = load_ensemble_weights()
+    w_ph, w_gb = float(ens_w["physics_huber"]), float(ens_w["gbr_huber"])
+    ens_names = f"集成(Physics-Huber {w_ph:g} + GBR-Huber {w_gb:g})"
     ens_rows = []
     for seed in SEEDS:
-        oof = 0.6 * oof_store[("Physics-Huber", seed)] + 0.4 * oof_store[("GBR-Huber", seed)]
+        oof = w_ph * oof_store[("Physics-Huber", seed)] + w_gb * oof_store[("GBR-Huber", seed)]
         oof_store[(ens_names, seed)] = oof
         pooled = reg_metrics(y_all[idx_valid], oof[idx_valid])
         pooled.update({"model": ens_names, "seed": seed, "fit_time_s": 0.02})
@@ -266,7 +270,8 @@ def main() -> None:
                                          subsample=0.9, loss="huber", random_state=42).fit(X_all[valid], y_all[valid])
     joblib.dump({"model": huber_full, "features": ph_cols, "type": "physics_huber"}, MODELS / "physics_huber.joblib")
     joblib.dump({"model": gbr_full, "features": fcols, "type": "gbr_huber"}, MODELS / "gbr_huber.joblib")
-    joblib.dump({"weights": {"physics_huber": 0.6, "gbr_huber": 0.4}}, MODELS / "ensemble_weights.json")
+    with open(MODELS / "ensemble_weights.json", "w", encoding="utf-8") as f:
+        json.dump({"weights": {"physics_huber": w_ph, "gbr_huber": w_gb}}, f, ensure_ascii=False, indent=2)
 
     # E1 图：MAE / R2 对比（带误差棒）
     plot_df = agg.sort_values("MAE_mean")

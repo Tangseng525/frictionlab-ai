@@ -24,6 +24,7 @@ import torch.nn.functional as F
 from sklearn.model_selection import StratifiedGroupKFold
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from core.rules import attention_iou  # noqa: E402
 from deep_models import (CH_NAMES, MODELS, build_arrays, build_fold_data,
                          clf_metrics, load_tensors, reg_metrics, set_seed, ResBlock1D)
 from models_classic import setup_matplotlib  # noqa: E402
@@ -166,15 +167,9 @@ def run(seed: int = 42) -> None:
         oof[te] = mu; attn[te] = alpha; qprob_oof[te] = qprob
         mm = reg_metrics(y[te], mu); mm.update({"model": "PGAP-Net", "fold": fold, "seed": seed, "n": int(len(te))})
         rows.append(mm)
-        # IoU 评估：alpha 的 top 区域 vs 稳态掩码（二值化：alpha > 均值）
+        # IoU 评估：alpha 的 top 区域 vs 稳态掩码（二值化：alpha > 均值，统一由 core.rules 提供）
         sm = steady[te].astype(bool)
-        pred_mask = alpha > alpha.mean(axis=1, keepdims=True)
-        ious = []
-        for k in range(len(te)):
-            if sm[k].sum() > 0:
-                inter = np.logical_and(sm[k], pred_mask[k]).sum()
-                union = np.logical_or(sm[k], pred_mask[k]).sum()
-                ious.append(inter / max(union, 1))
+        ious = [attention_iou(alpha[k], sm[k]) for k in range(len(te)) if sm[k].sum() > 0]
         print(f"  [PGAP-Net] fold{fold} MAE={mm['MAE']:.4f} R2={mm['R2']:.3f} IoU={np.mean(ious) if ious else 0:.3f}")
         torch.save({
             "state_dict": model.state_dict(),

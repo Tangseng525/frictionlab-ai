@@ -17,8 +17,10 @@ from io_utils import read_sensor_csv
 pytestmark = pytest.mark.regression
 
 EXPECTED = {
-    "000": {"ens": 0.064714, "huber": 0.066512, "gbr": 0.062018, "rf": 0.066290, "pgap": 0.041293, "q": 0.253999},
-    "020": {"ens": 0.083392, "huber": 0.078832, "gbr": 0.090232, "rf": 0.094074, "pgap": 0.092954, "q": 0.399438},
+    "000": {"ens": 0.064714, "huber": 0.066512, "gbr": 0.062018, "rf": 0.066290, "pgap": 0.041293,
+            "q": 0.253999, "q_rf": 0.200592, "q_pgap": 0.307406},
+    "020": {"ens": 0.083392, "huber": 0.078832, "gbr": 0.090232, "rf": 0.094074, "pgap": 0.092954,
+            "q": 0.399438, "q_rf": 0.181912, "q_pgap": 0.616964},
 }
 
 
@@ -37,6 +39,8 @@ def test_fixed_input_fixed_output(engine):
         assert abs(res["pred_rf"] - exp["rf"]) < 5e-4
         assert abs(res["pred_pgap"] - exp["pgap"]) < 5e-4
         assert abs(res["quality_prob"] - exp["q"]) < 5e-4
+        assert abs(res["quality_prob_rf"] - exp["q_rf"]) < 5e-4
+        assert abs(res["quality_prob_pgap"] - exp["q_pgap"]) < 5e-4
 
 
 def test_prediction_is_deterministic(engine):
@@ -57,19 +61,26 @@ def test_upload_path_deterministic(engine):
 
 
 def test_onnx_backend_matches_torch(engine, monkeypatch):
-    """强制无 PyTorch 路径：应自动加载 ONNX 5 折并给出与 torch 一致的结果。"""
+    """构造 PyTorch 与强制 ONNX 两套后端，逐样例比较 pred_pgap / quality_prob_pgap / alpha。"""
     import inference as inf
-    if engine.pgap_backend != "onnx":
-        monkeypatch.setattr(inf, "_HAS_TORCH", False)
-        eng_onnx = inf.InferenceEngine()
-        assert eng_onnx.pgap_backend in ("onnx", "none")
-        if eng_onnx.pgap_backend == "none":
-            pytest.skip("onnxruntime / onnx 模型不可用")
+    if not inf._HAS_TORCH:
+        pytest.skip("PyTorch 未安装，无法构造 torch 后端对照")
+    if engine.pgap_backend == "torch":
+        eng_torch = engine
     else:
-        eng_onnx = engine
+        eng_torch = inf.InferenceEngine()
+    if eng_torch.pgap_backend != "torch":
+        pytest.skip("PyTorch 模型检查点不可用，无法构造 torch 后端")
+    monkeypatch.setattr(inf, "_HAS_TORCH", False)
+    eng_onnx = inf.InferenceEngine()
+    assert eng_onnx.pgap_backend in ("onnx", "none")
+    if eng_onnx.pgap_backend == "none":
+        pytest.skip("onnxruntime / onnx 模型不可用")
     for rid, exp in EXPECTED.items():
-        res = _predict_known(eng_onnx, rid)
-        assert abs(res["pred_ensemble"] - exp["ens"]) < 1e-4
-        assert abs(res["pred_pgap"] - exp["pgap"]) < 1e-4
-        assert abs(res["quality_prob_pgap"] - (exp["q"] * 2 - 0.0)) < 0.75  # 仅检查有限与合理范围
-        assert np.all(np.isfinite(res["alpha"])) and abs(float(res["alpha"].sum()) - 1.0) < 1e-4
+        rt = _predict_known(eng_torch, rid)
+        ro = _predict_known(eng_onnx, rid)
+        assert abs(rt["pred_pgap"] - exp["pgap"]) < 1e-4
+        assert abs(ro["pred_pgap"] - rt["pred_pgap"]) < 1e-4, rid
+        assert abs(ro["quality_prob_pgap"] - rt["quality_prob_pgap"]) < 1e-4, rid
+        assert np.allclose(ro["alpha"], rt["alpha"], atol=1e-4), rid
+        assert np.all(np.isfinite(ro["alpha"])) and abs(float(ro["alpha"].sum()) - 1.0) < 1e-4

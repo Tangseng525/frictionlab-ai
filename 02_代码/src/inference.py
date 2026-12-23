@@ -31,6 +31,7 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from core.paths import DATA, MODELS, OUT  # noqa: E402
+from core.rules import load_ensemble_weights  # noqa: E402
 from data_build import process_one  # noqa: E402
 from io_utils import read_sensor_csv  # noqa: E402
 # 动态导入 pgap_net（含 torch）：避免 PyInstaller 在无 PyTorch 打包版中静态分析整条训练依赖链
@@ -62,7 +63,7 @@ def estimate_baseline(F: np.ndarray, dt: float) -> float:
 
 
 class InferenceEngine:
-    def __init__(self, progress_cb: Optional[Callable[[str], None]] = None):
+    def __init__(self, progress_cb: Optional[Callable[[str], None]] = None, compute_contrib: bool = False):
         def tick(msg: str) -> None:
             if progress_cb is not None:
                 try:
@@ -74,7 +75,9 @@ class InferenceEngine:
         self.feat_df = pd.read_csv(DATA / "features.csv", encoding="utf-8-sig", dtype={"id": str})
         self.ds_df = pd.read_csv(DATA / "dataset.csv", encoding="utf-8-sig", dtype={"id": str})
         self.feature_cols = [c for c in self.feat_df.columns if c != "id"]
-        self.feat_median = self.feat_df[self.feature_cols].astype(float).median()
+        self.compute_contrib = bool(compute_contrib)
+        self.feat_median = self.feat_df[self.feature_cols].astype(float).median() if self.compute_contrib else None
+        self.ensemble_weights = load_ensemble_weights()
         tick("加载经典/物理模型（Physics-Huber、GBR-Huber、RandomForest）…")
         self.huber = joblib.load(MODELS / "physics_huber.joblib")
         self.gbr = joblib.load(MODELS / "gbr_huber.joblib")
@@ -111,11 +114,13 @@ class InferenceEngine:
                 if self.pgap_onnx:
                     self.pgap_backend = "onnx"
         tick("加载特征重要性与解释配置…")
-        try:
-            imp = pd.read_csv(OUT / "metrics" / "feature_importance_rf.csv")
-            self.top_features = imp["feature"].head(10).tolist()
-        except Exception:
-            self.top_features = []
+        self.top_features = []
+        if self.compute_contrib:
+            try:
+                imp = pd.read_csv(OUT / "metrics" / "feature_importance_rf.csv")
+                self.top_features = imp["feature"].head(10).tolist()
+            except Exception:
+                self.top_features = []
         tick("模型与数据加载完成")
 
     def _deploy(self, obj, X):
@@ -152,20 +157,24 @@ class InferenceEngine:
         p_huber = float(self._deploy(self.huber, Xrow[self.huber["features"]].values)[0])
         p_gbr = float(self._deploy(self.gbr, Xrow[self.gbr["features"]].values)[0])
         p_rf = float(self._deploy(self.rf, Xrow[self.rf["features"]].values)[0])
-        p_ens = 0.6 * p_huber + 0.4 * p_gbr
+        w_ph = float(self.ensemble_weights["physics_huber"])
+        w_gb = float(self.ensemble_weights["gbr_huber"])
+        p_ens = w_ph * p_huber + w_gb * p_gbr
         qprob_rf = float(self.rf_q["model"].predict_proba(Xrow[self.rf_q["features"]].values)[0, 1])
 
-        # 局部置换敏感度（Top 特征在样本中改为训练中位数时集成预测的变化）
-        base_pred = p_ens
+        # 局部置换敏感度默认关闭（显式 compute_contrib=True 才计算；每次推理 Top10 置换代价高且界面未消费）
         contrib = {}
-        for f in self.top_features:
-            if f not in fdict:
-                continue
-            Xp = Xrow.copy()
-            Xp.loc[:, f] = float(self.feat_median.get(f, 0.0))
-            ph = float(self._deploy(self.huber, Xp[self.huber["features"]].values)[0]) if f in self.huber["features"] else p_huber
-            pg = float(self._deploy(self.gbr, Xp[self.gbr["features"]].values)[0])
-            contrib[f] = base_pred - (0.6 * ph + 0.4 * pg)
+        if self.compute_contrib and self.top_features:
+            base_pred = p_ens
+            median = self.feat_median if self.feat_median is not None else Xrow.iloc[0]
+            for f in self.top_features:
+                if f not in fdict:
+                    continue
+                Xp = Xrow.copy()
+                Xp.loc[:, f] = float(median.get(f, 0.0))
+                ph = float(self._deploy(self.huber, Xp[self.huber["features"]].values)[0]) if f in self.huber["features"] else p_huber
+                pg = float(self._deploy(self.gbr, Xp[self.gbr["features"]].values)[0])
+                contrib[f] = base_pred - (w_ph * ph + w_gb * pg)
 
         # PGAP-Net 5 折集成推理
         pgap_mu, pgap_alpha, pgap_q = float("nan"), None, float("nan")
@@ -210,6 +219,7 @@ class InferenceEngine:
             "baseline": b, "dt": dt, "duration": float(scal["duration_s"]), "n_points": int(scal["n_points"]),
             "window": win, "alpha": pgap_alpha, "force_phys": win["force"],
             "pred_huber": p_huber, "pred_gbr": p_gbr, "pred_rf": p_rf, "pred_ensemble": p_ens,
+            "ensemble_weights": dict(self.ensemble_weights),
             "pred_pgap": pgap_mu, "quality_prob_rf": qprob_rf, "quality_prob_pgap": pgap_q,
             "quality_prob": float(0.5 * qprob_rf + 0.5 * (pgap_q if np.isfinite(pgap_q) else qprob_rf)),
             "features": fdict, "contrib": contrib,

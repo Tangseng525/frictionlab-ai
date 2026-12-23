@@ -26,6 +26,8 @@ SRC = Path(__file__).resolve().parent
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 from core.paths import ASSETS  # noqa: E402
+from core.rules import ATTENTION_STEADY_FRAC  # noqa: E402
+from motion3d import _smooth  # noqa: E402
 
 BLENDER_DIR = ASSETS / "blender"
 _FONT_FN = None
@@ -150,70 +152,87 @@ class Motion3DPane(QWidget):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
         self._timer.setInterval(int(1000 / self.fps))
+        self.last_error: str | None = None
 
     # ---------- 数据接口
-    @staticmethod
-    def _smooth(x: np.ndarray, k: int = 5) -> np.ndarray:
-        if len(x) < 3:
-            return x
-        k = max(1, min(k, len(x)))
-        pad = k // 2
-        xp = np.pad(x, (pad, pad), mode="edge")
-        return np.convolve(xp, np.ones(k) / k, mode="valid")[:len(x)]
-
     def set_data(self, raw: dict, baseline: float, normal_force: float = 3.85, alpha=None,
-                 sample_label: str = "样例"):
-        from motion3d import reconstruct_motion
+                 sample_label: str = "样例", motion: dict | None = None):
         try:
-            m = reconstruct_motion(raw, float(baseline), normal_force=float(normal_force), n_frames=self.n_frames)
-        except Exception:
-            self.loaded = False
+            if motion is None:
+                from motion3d import reconstruct_motion
+                m = reconstruct_motion(raw, float(baseline), normal_force=float(normal_force), n_frames=self.n_frames)
+            else:
+                m = motion
+            t = np.asarray(m["t"], dtype=float)
+            prog = np.asarray(m["progress"], dtype=float)
+            pmin, pmax = float(np.nanmin(prog)), float(np.nanmax(prog))
+            prog = np.clip((prog - pmin) / max(pmax - pmin, 1e-9), 0.0, 1.0)
+            self.t = t
+            # 推进曲线稳定化：平滑 + 强制单调，避免力波动造成的回退与来回抖动（直线滑行）
+            prog = _smooth(prog, 9)
+            prog = np.maximum.accumulate(prog)
+            span = float(prog[-1] - prog[0])
+            if span > 1e-9:
+                prog = (prog - prog[0]) / span
+            self.progress = np.clip(prog, 0.0, 1.0)
+            # 名义微动仅保留极小幅度用于阴影/倒影呼吸；视口中锁定沿轨道直线滑行
+            lift_raw = _smooth(np.asarray(m["lift"], dtype=float), 7)
+            self.lift = np.clip(lift_raw / 0.032, 0.0, 1.2)
+            lat_raw = np.asarray(m["lateral"], dtype=float)
+            lat_centered = lat_raw - float(np.nanmedian(lat_raw))
+            lat_s = _smooth(lat_centered, 9)
+            self.latn = np.clip(lat_s / 0.018, -1.0, 1.0)
+            self.latw = np.clip(lat_s * 0.6, -0.015, 0.015)
+            self.force = _smooth(np.asarray(m["force_norm01"], dtype=float), 5)
+            vel = m.get("vel_norm")
+            self.vel = np.asarray(vel, dtype=float) if vel is not None and len(vel) == len(t) else np.gradient(self.progress)
+            if alpha is not None and len(alpha) > 1:
+                self.alpha = np.interp(np.linspace(0, 1, len(t)), np.linspace(0, 1, len(alpha)),
+                                       np.asarray(alpha, dtype=float))
+                amax = float(np.nanmax(self.alpha))
+                self.steady = (self.alpha >= ATTENTION_STEADY_FRAC * amax) if amax > 1e-9 else None
+            else:
+                self.alpha = None
+                self.steady = None
+            self.duration = float(t[-1] - t[0]) if len(t) > 1 else 0.0
+            self.sample_label = sample_label
+            self.loaded = True
+            self.last_error = None
+            self.setToolTip("点击播放/暂停 · 由当前 CSV 的运动学重建实时驱动")
+            self.frame = 0.0
+            self.set_playing(True)
             self.update()
-            return
-        t = np.asarray(m["t"], dtype=float)
-        prog = np.asarray(m["progress"], dtype=float)
-        pmin, pmax = float(np.nanmin(prog)), float(np.nanmax(prog))
-        prog = np.clip((prog - pmin) / max(pmax - pmin, 1e-9), 0.0, 1.0)
-        self.t = t
-        # 推进曲线稳定化：平滑 + 强制单调，避免力波动造成的回退与来回抖动（直线滑行）
-        prog = self._smooth(prog, 9)
-        prog = np.maximum.accumulate(prog)
-        span = float(prog[-1] - prog[0])
-        if span > 1e-9:
-            prog = (prog - prog[0]) / span
-        self.progress = np.clip(prog, 0.0, 1.0)
-        # 名义微动仅保留极小幅度用于阴影/倒影呼吸；视口中锁定沿轨道直线滑行
-        lift_raw = self._smooth(np.asarray(m["lift"], dtype=float), 7)
-        self.lift = np.clip(lift_raw / 0.032, 0.0, 1.2)
-        lat_raw = np.asarray(m["lateral"], dtype=float)
-        lat_centered = lat_raw - float(np.nanmedian(lat_raw))
-        lat_s = self._smooth(lat_centered, 9)
-        self.latn = np.clip(lat_s / 0.018, -1.0, 1.0)
-        self.latw = np.clip(lat_s * 0.6, -0.015, 0.015)
-        self.force = self._smooth(np.asarray(m["force_norm01"], dtype=float), 5)
-        vel = m.get("vel_norm")
-        self.vel = np.asarray(vel, dtype=float) if vel is not None and len(vel) == len(t) else np.gradient(self.progress)
-        if alpha is not None and len(alpha) > 1:
-            self.alpha = np.interp(np.linspace(0, 1, len(t)), np.linspace(0, 1, len(alpha)),
-                                   np.asarray(alpha, dtype=float))
-            amax = float(np.nanmax(self.alpha))
-            self.steady = (self.alpha >= 0.45 * amax) if amax > 1e-9 else None
+        except Exception as exc:
+            self.loaded = False
+            self.last_error = f"{type(exc).__name__}: {exc}"
+            print(f"[Motion3DPane] set_data 失败：{self.last_error}", file=sys.stderr)
+            self.setToolTip(f"3D 重建失败：{self.last_error}")
+            self.update()
+
+    def _sync_timer(self):
+        if self.playing and self.loaded and self.isVisible():
+            if not self._timer.isActive():
+                self._timer.start()
         else:
-            self.alpha = None
-            self.steady = None
-        self.duration = float(t[-1] - t[0]) if len(t) > 1 else 0.0
-        self.sample_label = sample_label
-        self.loaded = True
-        self.frame = 0.0
-        self.set_playing(True)
-        self.update()
+            self._timer.stop()
+
+    def pause_animation(self):
+        self._timer.stop()
+
+    def resume_animation(self):
+        self._sync_timer()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._sync_timer()
+
+    def hideEvent(self, e):
+        self._timer.stop()
+        super().hideEvent(e)
 
     def set_playing(self, playing: bool):
         self.playing = bool(playing) and self.loaded
-        if self.playing:
-            self._timer.start()
-        else:
-            self._timer.stop()
+        self._sync_timer()
         self.state_changed.emit(self.playing)
         self.update()
 

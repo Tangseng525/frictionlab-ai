@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
@@ -19,11 +21,36 @@ import pandas as pd
 # ----------------------------------------------------------------------------- 阈值（带来源与用途说明）
 RISK_LOW = 0.35   # < 35%：质量可用
 RISK_HIGH = 0.65  # >= 65%：高风险；其间为“建议复核”
+ATTENTION_STEADY_FRAC = 0.45  # PGAP 注意力稳态区间阈值：alpha >= 0.45 * max(alpha)
 VERDICT_RULE_TEXT = "风险 <35% 可用 ｜ 35–65% 建议复核 ｜ ≥65% 高风险"
 VERDICT_RULE_SOURCE = (
     "阈值来自 5 折分组 CV 下质量分类器（Logistic / RandomForest / PGAP 质量头）的 F1 与误报复核代价折中，"
-    "使高召回优先覆盖需复核样本；详见报告 §4.6 与 outputs/metrics/e5_quality_metrics.csv。"
+    "使高召回优先覆盖需复核样本；详见报告 §4.6 与 outputs/metrics/e5_quality_summary.csv。"
 )
+
+DEFAULT_ENSEMBLE_WEIGHTS = {"physics_huber": 0.6, "gbr_huber": 0.4}
+
+
+def load_ensemble_weights(path: Optional[Path] = None) -> Dict[str, float]:
+    """读取集成权重 JSON；缺失或损坏时回退到默认 0.6 / 0.4。"""
+    p = Path(path) if path is not None else None
+    if p is None:
+        try:
+            from core.paths import MODELS
+            p = MODELS / "ensemble_weights.json"
+        except Exception:
+            p = None
+    if p is not None and p.exists():
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            w = data.get("weights", data) if isinstance(data, dict) else {}
+            ph = float(w["physics_huber"])
+            gb = float(w["gbr_huber"])
+            if np.isfinite(ph) and np.isfinite(gb):
+                return {"physics_huber": ph, "gbr_huber": gb}
+        except Exception:
+            pass
+    return dict(DEFAULT_ENSEMBLE_WEIGHTS)
 
 # 最优集成模型在 5 折分组 CV 的 OOF 残差尺度（由 outputs/predictions/oof_best_regression.csv 计算得到）
 OOF_RMSE_ALL = 0.04273
@@ -108,19 +135,41 @@ def ood_check(res: Dict, known_id: Optional[str] = None, feature_bounds: Optiona
     return {"level": level, "label": label, "flags": flags, "out_frac": frac, "text": "；".join(flags)}
 
 
+def attention_iou(alpha: np.ndarray, steady_mask: np.ndarray) -> float:
+    """注意力高权区域（alpha > 均值）与稳态掩码的 IoU；无有效稳态或注意力时返回 0。"""
+    a = np.asarray(alpha, dtype=float)
+    sm = np.asarray(steady_mask, dtype=bool)
+    if a.size == 0 or sm.size == 0 or sm.sum() == 0 or float(np.nansum(a)) <= 0:
+        return 0.0
+    pred_mask = a > float(np.nanmean(a))
+    inter = int(np.logical_and(pred_mask, sm).sum())
+    union = int(np.logical_or(pred_mask, sm).sum())
+    return float(inter / max(union, 1))
+
+
 def motion_summary(raw: Dict, baseline: float, normal_force: float = 3.85) -> Dict:
-    """与 motion3d.build_motion_figure 相同口径的名义位移重建摘要（不构建 Plotly 图）。"""
+    """与 motion3d.build_motion_figure 相同口径的名义位移重建摘要（不构建 Plotly 图）。
+
+    返回字段区分原始采样与重建网格：
+    - raw_n_points / raw_dt：原始 CSV 的有效采样点数与中位采样间隔；
+    - grid_n_points / grid_dt：reconstruct_motion 重采样后的 128 点网格及其间隔；
+    - _motion：重建数组，供 3D 视口复用，避免界面线程重复计算（导出时不序列化）。
+    """
     from motion3d import reconstruct_motion  # 延迟导入：无 plotly 的打包环境也可用
     m = reconstruct_motion(raw, baseline, normal_force=normal_force, n_frames=36)
     t = np.asarray(m["t"], dtype=float)
+    t_raw = np.asarray(raw["t"], dtype=float)
+    t_raw = np.sort(t_raw[np.isfinite(t_raw)])
+    raw_dt = float(np.median(np.diff(t_raw))) if len(t_raw) > 1 else 0.0
     active = np.asarray(m["active"], dtype=float)
     lift = np.asarray(m["lift"], dtype=float)
     lateral = np.asarray(m["lateral"], dtype=float)
     progress = np.asarray(m["progress"], dtype=float)
-    dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.0
+    grid_dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.0
     duration = float(t[-1] - t[0]) if len(t) else 0.0
     return {
-        "n_points": int(len(t)), "dt": dt, "duration": duration,
+        "raw_n_points": int(len(t_raw)), "raw_dt": raw_dt,
+        "grid_n_points": int(len(t)), "grid_dt": grid_dt, "duration": duration,
         "peak_force": float(np.nanmax(m["f_norm"])),
         "mean_active_force": float(np.nanmean(active[active > 1e-6])) if np.any(active > 1e-6) else 0.0,
         "active_ratio": float(np.mean(active > max(0.02, 0.2 * float(np.nanmax(active))))) if np.nanmax(active) > 0 else 0.0,
@@ -130,6 +179,7 @@ def motion_summary(raw: Dict, baseline: float, normal_force: float = 3.85) -> Di
             "名义推进_0到1": progress, "名义位移_mm（按1m轨道示例）": progress * 1000.0,
             "相对速度_0到1": m["vel_norm"], "竖向微动_mm": lift * 1000.0, "横向微动_mm": lateral * 1000.0,
         }),
+        "_motion": m,
     }
 
 

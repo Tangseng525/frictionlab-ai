@@ -39,16 +39,24 @@ from desktop_theme import (AMBER, AMBER_SOFT, BG_FALLBACK, BLENDER_DIR, CYAN, CY
                             INK, INK2, INK3, INK4, IconToolButton, Pill, PillButton, ROSE, UI_DIR,
                             WaveChart, WindowControl, font, icon_pixmap, label, paint_glass_card, register_fonts,
                             screen_dpr, Motion3DPane)
-from inference import InferenceEngine  # noqa: E402
+from inference import InferenceEngine, load_ensemble_weights  # noqa: E402
 from io_utils import read_sensor_csv, read_sensor_csv_bytes  # noqa: E402
 
 LEVEL_COLORS = {"ok": GREEN, "warn": AMBER, "danger": ROSE}
+COMPONENT_MODELS = ("Physics-Huber", "GBR-Huber", "RandomForest", "PGAP-Net")
+BATCH_MAX_FILES = 30
 
 VIDEO_PATH = BLENDER_DIR / "frictionlab_ice_slide.mp4"
 POSTER_PATH = BLENDER_DIR / "poster.jpg"
 BACKDROP_PATH = UI_DIR / "backdrop.jpg"
 DEFAULT_SAMPLE = "000"
 FILM_SAMPLE = "020"
+
+
+def _weights_text(weights: dict) -> str:
+    """由集成权重的单一来源生成人类可读文本。"""
+    return (f"{float(weights['physics_huber']):g} * Physics-Huber + "
+            f"{float(weights['gbr_huber']):g} * GBR-Huber")
 
 
 # ============================================================================= 小组件
@@ -309,6 +317,8 @@ class PredictPage(QWidget):
         self.current_id: str | None = None
         self.current_label: float | None = None
         self.current_qtruth: int | None = None
+        self.current_N: float | None = None
+        self.ensemble_weights = dict(load_ensemble_weights())
         self._busy = False
         self._worker = None
         self.setAttribute(Qt.WA_TranslucentBackground, True)
@@ -478,7 +488,7 @@ class PredictPage(QWidget):
         qrow.addStretch(1)
         ql.addLayout(qrow)
         self.q_bars = HBarWidget()
-        self.q_bars.set_items([("RandomForest", 0.0, "0.0%"), ("PGAP-Net 质量头", 0.0, "0.0%")],
+        self.q_bars.set_items([("RandomForest", 0.0, "0.0%"), ("PGAP-Net 质量头", 0.0, "—")],
                               row_h=27, label_frac=0.42, val_w=64, font_size=11.6)
         self.q_bars.setMaximumHeight(62)
         ql.addWidget(self.q_bars)
@@ -512,8 +522,31 @@ class PredictPage(QWidget):
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick_time)
-        self._timer.start(120)
+        self._timer.setInterval(120)
 
+    def showEvent(self, e):
+        super().showEvent(e)
+        if self.isVisible():
+            self._timer.start(120)
+            if hasattr(self, "motion3d"):
+                self.motion3d.resume_animation()
+
+    def hideEvent(self, e):
+        self._timer.stop()
+        if hasattr(self, "motion3d"):
+            self.motion3d.pause_animation()
+        super().hideEvent(e)
+
+    def pause_animation(self):
+        self._timer.stop()
+        if hasattr(self, "motion3d"):
+            self.motion3d.pause_animation()
+
+    def resume_animation(self):
+        if self.isVisible():
+            self._timer.start(120)
+        if hasattr(self, "motion3d"):
+            self.motion3d.resume_animation()
 
     def _fill_samples(self):
         self.combo.blockSignals(True)
@@ -521,7 +554,10 @@ class PredictPage(QWidget):
             rid = str(row["id"])
             mu = float(row["摩擦系数mu"])
             q = int(row.get("quality_label", 0)) if "quality_label" in row else 0
-            self.combo.addItem(f"样例 {rid} · {row['source_name']} · μ {mu:.4f} · {'可用' if q == 0 else '需复核'}", rid)
+            if np.isfinite(mu):
+                self.combo.addItem(f"样例 {rid} · {row['source_name']} · μ {mu:.4f} · {'可用' if q == 0 else '需复核'}", rid)
+            else:
+                self.combo.addItem(f"样例 {rid} · {row['source_name']} · μ 无效 · 需复核", rid)
         self.combo.blockSignals(False)
         idx = self.combo.findData(DEFAULT_SAMPLE)
         self.combo.setCurrentIndex(max(0, idx))
@@ -580,21 +616,34 @@ class PredictPage(QWidget):
         if hit.empty:
             return
         row = hit.iloc[0]
-        raw = read_sensor_csv(DATA / "raw" / f"{rid}.csv")
         N = float(self.spin.value())
-        truth = {"mu": float(row["摩擦系数mu"]), "q": int(row.get("quality_label", 0)),
-                 "name": str(row["source_name"]), "family": str(row["实验族"]), "id": rid}
-        self._start_worker(raw, rid, float(row["基线F_N"]), N, truth, f"样例 {rid}")
+        mu_val = float(row["摩擦系数mu"])
+        truth_reason = ""
+        if np.isfinite(mu_val):
+            truth = {"mu": mu_val, "q": int(row.get("quality_label", 0)),
+                     "name": str(row["source_name"]), "family": str(row["实验族"]), "id": rid}
+        else:
+            truth = None
+            truth_reason = (f"v5 标签 μ 无效（非数值），不计算误差（{row['source_name']} · {row['实验族']}）")
+        # CSV 读取放到后台线程，避免界面线程阻塞
+        self._start_worker(None, rid, float(row["基线F_N"]), N, truth, f"样例 {rid}",
+                           raw_loader=lambda: read_sensor_csv(DATA / "raw" / f"{rid}.csv"),
+                           truth_reason=truth_reason)
 
-    def predict_uploaded(self, raw: dict, filename: str, N: float):
+    def predict_uploaded(self, raw: dict, filename: str, N: float) -> bool:
         if self._busy:
-            return
+            self.win.toast.show_msg("正在计算当前样例，请稍候再导入文件")
+            return False
         self._start_worker(raw, None, None, N, None, filename)
+        return True
 
-    def _start_worker(self, raw, known_id, known_baseline, N, truth, source_label):
+    def _start_worker(self, raw, known_id, known_baseline, N, truth, source_label,
+                      raw_loader=None, truth_reason: str = ""):
         self._set_busy(True)
+        meta = {"truth": truth, "source_label": source_label, "N": float(N),
+                "sample_id": known_id, "truth_reason": truth_reason}
         w = PredictWorker(self.eng, raw, known_id, known_baseline, N,
-                          meta={"raw": raw, "truth": truth, "source_label": source_label, "N": float(N)}, parent=self)
+                          meta=meta, raw_loader=raw_loader, parent=self)
         w.done.connect(self._on_worker_done)
         w.failed.connect(self._on_worker_failed)
         self._worker = w
@@ -604,7 +653,8 @@ class PredictPage(QWidget):
         self._worker = None
         self._set_busy(False)
         self.apply_result(payload["res"], payload["raw"], payload["minfo"], payload["N"],
-                          truth=payload["truth"], source_label=payload["source_label"])
+                          truth=payload["truth"], source_label=payload["source_label"],
+                          sample_id=payload.get("sample_id"), truth_reason=payload.get("truth_reason", ""))
 
     def _on_worker_failed(self, msg: str):
         self._worker = None
@@ -613,13 +663,15 @@ class PredictPage(QWidget):
         self.win.toast.show_msg("推理失败：" + msg[:60])
 
     def apply_result(self, res: dict, raw: dict, minfo: dict, N_val: float, truth: dict | None = None,
-                     source_label: str = ""):
+                     source_label: str = "", sample_id: str | None = None, truth_reason: str = ""):
         self.current_res = res
         self.current_raw = raw
         self.current_minfo = minfo
-        self.current_label = truth["mu"] if truth else None
-        self.current_qtruth = truth["q"] if truth else None
-        self.current_id = truth["id"] if truth else None
+        self.current_N = float(N_val)
+        truthful = truth if truth and truth.get("mu") is not None and np.isfinite(float(truth["mu"])) else None
+        self.current_label = float(truthful["mu"]) if truthful else None
+        self.current_qtruth = truthful.get("q") if truthful else None
+        self.current_id = (truthful["id"] if truthful else (truth.get("id") if truth else sample_id))
         self.current_source = source_label
         mu = float(res["pred_ensemble"])
         self.mu_big.setText(f"{mu:.4f}")
@@ -633,11 +685,14 @@ class PredictPage(QWidget):
         self.q_pill.setText(verdict)
         self.q_pill.set_color(qcol)
         self.q_pill._recalc()
-        if truth:
-            err = mu - truth["mu"]
-            self.sub_line.setText(f"标签 μ = {truth['mu']:.4f}  ｜  误差 {err:+.4f}  ｜  {truth['name']}（{truth['family']}）")
-            qtxt = "可用" if truth["q"] == 0 else "需复核"
+        if truthful:
+            err = mu - truthful["mu"]
+            self.sub_line.setText(f"标签 μ = {truthful['mu']:.4f}  ｜  误差 {err:+.4f}  ｜  {truthful['name']}（{truthful['family']}）")
+            qtxt = "可用" if truthful["q"] == 0 else "需复核"
             self.meta_line.setText(f"v5 标签质量：{qtxt}  ｜  基线 {res['baseline']:.4f} N  ｜  dt {res['dt']:.2f} s  ｜  {res['n_points']} 点 / {res['duration']:.1f} s")
+        elif truth_reason:
+            self.sub_line.setText(truth_reason)
+            self.meta_line.setText(f"基线 {res['baseline']:.4f} N  ｜  dt {res['dt']:.2f} s  ｜  {res['n_points']} 点 / {res['duration']:.1f} s")
         else:
             self.sub_line.setText(f"上传文件：{source_label}  ｜  正压力 {N_val:.2f} N  ｜  基线估计 {res['baseline']:.4f} N")
             self.meta_line.setText(f"上传文件不在训练集中：基线由启发式估计，结果仅供演示  ｜  dt {res['dt']:.2f} s  ｜  {res['duration']:.1f} s")
@@ -646,8 +701,9 @@ class PredictPage(QWidget):
         self.current_ci = ui
         self.ci_line.setText(f"近似 90% 区间 [{ui['lo']:.4f}, {ui['hi']:.4f}]  ｜  分量分歧 σ={ui['component_std']:.4f}")
         self.ci_line.setToolTip(ui["note"])
-        ood = ood_check(res, known_id=(truth["id"] if truth else None), feature_bounds=self.feat_bounds,
-                        baseline_estimated=(truth is None))
+        known_id = self.current_id
+        ood = ood_check(res, known_id=known_id, feature_bounds=self.feat_bounds,
+                        baseline_estimated=(known_id is None))
         self.current_ood = ood
         ood_col = GREEN if ood["level"] == "in" else (AMBER if ood["level"] == "warn" else ROSE)
         self.ood_pill.setText(ood["label"])
@@ -669,9 +725,11 @@ class PredictPage(QWidget):
         self.q_big.setText(f"{qprob * 100:.1f}%")
         rf_pct = float(res["quality_prob_rf"]) * 100
         pg_raw = res.get("quality_prob_pgap")
-        pg_pct = float(pg_raw) * 100 if pg_raw is not None and np.isfinite(pg_raw) else 0.0
-        self.q_bars.set_items([("RandomForest", rf_pct, f"{rf_pct:.1f}%"),
-                               ("PGAP-Net 质量头", pg_pct, f"{pg_pct:.1f}%")],
+        if pg_raw is not None and np.isfinite(pg_raw):
+            pg_item = ("PGAP-Net 质量头", float(pg_raw) * 100, f"{float(pg_raw) * 100:.1f}%")
+        else:
+            pg_item = ("PGAP-Net 质量头", 0.0, "—")
+        self.q_bars.set_items([("RandomForest", rf_pct, f"{rf_pct:.1f}%"), pg_item],
                               row_h=27, label_frac=0.42, val_w=64, font_size=11.6)
         # 诊断
         while self.diag_box.count():
@@ -686,9 +744,10 @@ class PredictPage(QWidget):
             self.diag_box.addWidget(label(f"另有 {len(items) - len(show)} 项提示，详见导出 JSON 报告。", 11.0, INK4, 500))
         nwarn = sum(1 for it in items if it["sev"] != "ok")
         self.diag_count.setText("正常" if nwarn == 0 else f"{nwarn} 项提示")
-        # 3D 运动重建随当前 CSV 的运动学实时更新（非固定影片）
-        sid_label = ("样例 " + truth["id"]) if truth else source_label[:20]
-        self.motion3d.set_data(raw, res["baseline"], float(N_val), res.get("alpha"), sample_label=sid_label)
+        # 3D 运动重建随当前 CSV 的运动学实时更新（复用 Worker 已重建的数组，界面线程不重算）
+        sid_label = ("样例 " + str(known_id)) if known_id else source_label[:20]
+        self.motion3d.set_data(raw, res["baseline"], float(N_val), res.get("alpha"), sample_label=sid_label,
+                               motion=minfo.get("_motion"))
         self.film_chip.setText("CSV 实时驱动 · " + sid_label)
         self.film_chip._recalc()
         self._tick_time()
@@ -700,20 +759,19 @@ class PredictPage(QWidget):
         res = self.current_res
         qprob = float(res["quality_prob"])
         verdict, _ = verdict_of(qprob)
-        feats = {k: (float(v) if isinstance(v, (int, float, np.floating, np.integer)) else v)
-                 for k, v in res.get("features", {}).items()}
+        weights = res.get("ensemble_weights") or self.ensemble_weights
         return {
             "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
             "source": self.current_source,
             "sample_id": self.current_id,
-            "normal_force_N": float(self.spin.value()),
+            "normal_force_N": float(self.current_N if self.current_N is not None else self.spin.value()),
             "prediction": {
                 "mu_ensemble": float(res["pred_ensemble"]),
                 "physics_huber": float(res["pred_huber"]),
                 "gbr_huber": float(res["pred_gbr"]),
                 "random_forest": float(res["pred_rf"]),
                 "pgap_net": None if res.get("pred_pgap") is None or not np.isfinite(res.get("pred_pgap", np.nan)) else float(res["pred_pgap"]),
-                "weights": "0.6 * Physics-Huber + 0.4 * GBR-Huber",
+                "weights": _weights_text(weights),
             },
             "quality": {
                 "risk_probability": qprob,
@@ -729,7 +787,7 @@ class PredictPage(QWidget):
                        "n_points": int(res["n_points"]), "resampled_points": int(len(res["force_phys"]))},
             "label": None if self.current_label is None else {"mu": self.current_label, "quality_label": self.current_qtruth},
             "motion_summary": {k: float(v) if isinstance(v, (int, float, np.floating, np.integer)) else v
-                               for k, v in self.current_minfo.items() if k != "motion"},
+                               for k, v in self.current_minfo.items() if k not in ("motion", "_motion") and not str(k).startswith("_")},
             "note": "μ 为基于多通道力传感时序的智能读数；3D 影片为名义位移重建演示，不是真实位移计量。",
         }
 
@@ -775,7 +833,7 @@ class BatchPage(QWidget):
         kpis.setSpacing(12)
         self.k_files = KpiCard("已分析文件", "0", "等待选择 CSV 或运行内置样例", INK)
         self.k_mu = KpiCard("平均预测 μ", "—", "全部分析结果", CYAN)
-        self.k_review = KpiCard("需复核占比", "—", "风险概率 ≥ 35%", AMBER)
+        self.k_review = KpiCard("需复核占比", "—", f"风险概率 ≥ {RISK_LOW * 100:.0f}%", AMBER)
         self.k_ms = KpiCard("平均推理耗时", "—", "单文件端到端（含特征与 3D 参数）", INK)
         for k in (self.k_files, self.k_mu, self.k_review, self.k_ms):
             kpis.addWidget(k, 1)
@@ -842,7 +900,9 @@ class BatchPage(QWidget):
         files, _ = QFileDialog.getOpenFileNames(self, "选择力传感器 CSV（可多选）", str(Path.home()), "CSV 文件 (*.csv)")
         if not files:
             return
-        items = [{"kind": "file", "path": str(f), "name": Path(f).name} for f in files[:30]]
+        if len(files) > BATCH_MAX_FILES:
+            self.win.toast.show_msg(f"单次最多分析 {BATCH_MAX_FILES} 个文件，已截取前 {BATCH_MAX_FILES} 个")
+        items = [{"kind": "file", "path": str(f), "name": Path(f).name} for f in files[:BATCH_MAX_FILES]]
         self._start_items(items)
 
     def run_builtin(self):
@@ -886,9 +946,9 @@ class BatchPage(QWidget):
             mus = [float(r["res"]["pred_ensemble"]) for r in ok]
             self.k_mu.set_value(f"{np.mean(mus):.4f}")
             self.k_mu.sub.setText(f"中位 {np.median(mus):.4f} ｜ 范围 {min(mus):.4f}–{max(mus):.4f}")
-            share = sum(1 for r in ok if r["q"] >= 0.35) / len(ok) * 100
+            share = sum(1 for r in ok if r["q"] >= RISK_LOW) / len(ok) * 100
             self.k_review.set_value(f"{share:.0f}%")
-            self.k_review.sub.setText(f"{sum(1 for r in ok if r['q'] >= 0.35)} / {len(ok)} 条提示复核或高风险")
+            self.k_review.sub.setText(f"{sum(1 for r in ok if r['q'] >= RISK_LOW)} / {len(ok)} 条提示复核或高风险")
             ms = [r["ms"] for r in ok if r.get("ms")]
             self.k_ms.set_value(f"{np.mean(ms):.0f} ms" if ms else "—")
         else:
@@ -1102,8 +1162,10 @@ class ModelPage(QWidget):
         mh.addStretch(1)
         mh.addWidget(label("5 折分组 CV × 3 种子", 11.0, INK3, 500))
         ml.addLayout(mh)
+        w = load_ensemble_weights()
         mb = HBarWidget()
-        mb.set_items([("集成（0.6 PH + 0.4 GBR）", 0.0291, "0.0291"), ("Physics-Huber（4 参数）", 0.0305, "0.0305"),
+        mb.set_items([(f"集成（{float(w['physics_huber']):g} PH + {float(w['gbr_huber']):g} GBR）", 0.0291, "0.0291"),
+                      ("Physics-Huber（4 参数）", 0.0305, "0.0305"),
                       ("GBR-Huber", 0.0306, "0.0306"), ("PGAP-Net（弱监督注意力）", 0.0353, "0.0353"),
                       ("CNN-BiGRU（深度最优）", 0.0371, "0.0371"), ("B0-simple 全段均值基线", 0.0512, "0.0512")],
                      highlight=0, row_h=31, color=CYAN)
@@ -1116,7 +1178,7 @@ class ModelPage(QWidget):
         sl.setSpacing(8)
         sl.addWidget(label("四类输出的来源", 14.0, INK, 600))
         rows = [
-            ("μ 读数", "Physics-Huber + GBR-Huber 集成；4 个分量模型对照，主读数 MAE 0.0291", CYAN),
+            ("μ 读数", f"Physics-Huber + GBR-Huber 集成；{len(COMPONENT_MODELS)} 个分量模型对照，主读数 MAE 0.0291", CYAN),
             ("质量风险", "RandomForest 质量分类 + PGAP-Net 质量头；给出可用 / 建议复核 / 高风险", GREEN),
             ("稳态定位", "PGAP-Net 弱监督注意力选择稳态区间，μ = Σα·(F−b)/N 无自由回归参数", AMBER),
             ("3D 与诊断", "实时 3D 视口按当前 CSV 的力/惯性名义位移驱动（30 fps 软件投影）；诊断来自可解释规则引擎", QColor(196, 181, 253)),
@@ -1310,6 +1372,41 @@ class MainWindow(QWidget):
         self.rail.set_active(idx)
         self._switch_page(idx)
 
+    def hideEvent(self, e):
+        if hasattr(self, "predict_page"):
+            self.predict_page.pause_animation()
+        super().hideEvent(e)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if hasattr(self, "predict_page"):
+            self.predict_page.resume_animation()
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() == QEvent.WindowStateChange and hasattr(self, "predict_page"):
+            if self.isMinimized() or not self.isVisible():
+                self.predict_page.pause_animation()
+            else:
+                self.predict_page.resume_animation()
+
+    def closeEvent(self, e):
+        """关窗时暂停定时器并等待后台 QThread 安全退出。"""
+        if hasattr(self, "predict_page"):
+            self.predict_page.pause_animation()
+        workers = []
+        for page_name in ("predict_page", "batch_page"):
+            page = getattr(self, page_name, None)
+            if page is not None:
+                w = getattr(page, "_worker", None)
+                if w is not None:
+                    workers.append(w)
+        for w in workers:
+            if w.isRunning():
+                w.requestInterruption()
+                w.wait()
+        super().closeEvent(e)
+
     def set_status(self, text: str):
         self.status_pill.setText("● " + text)
         self.status_pill._recalc()
@@ -1375,6 +1472,10 @@ class MainWindow(QWidget):
 
     # ---------- 导入 / 导出
     def import_csv(self):
+        if getattr(self.predict_page, "_busy", False):
+            self.show_page(0)
+            self.toast.show_msg("正在计算当前样例，请稍候再导入文件")
+            return
         fp, _ = QFileDialog.getOpenFileName(self, "导入力传感器 CSV", str(Path.home()), "CSV 文件 (*.csv)")
         if not fp:
             return
@@ -1386,8 +1487,9 @@ class MainWindow(QWidget):
             self.toast.show_msg(f"读取失败：{e}")
             return
         self.show_page(0)
-        self.predict_page.predict_uploaded(raw, p.name, float(self.predict_page.spin.value()))
-        self.toast.show_msg(f"已读取 {p.name} 并完成本地推理")
+        started = self.predict_page.predict_uploaded(raw, p.name, float(self.predict_page.spin.value()))
+        if started:
+            self.toast.show_msg(f"已读取 {p.name}，正在后台推理（界面不阻塞）…")
 
     def export_json(self):
         payload = self.predict_page.snapshot_payload()
@@ -1516,10 +1618,12 @@ class PredictWorker(QThread):
     done = pyqtSignal(object)
     failed = pyqtSignal(str)
 
-    def __init__(self, engine, raw, known_id=None, known_baseline=None, normal_force=3.85, meta=None, parent=None):
+    def __init__(self, engine, raw, known_id=None, known_baseline=None, normal_force=3.85, meta=None,
+                 raw_loader=None, parent=None):
         super().__init__(parent)
         self.engine = engine
         self.raw = raw
+        self.raw_loader = raw_loader
         self.known_id = known_id
         self.known_baseline = known_baseline
         self.normal_force = float(normal_force)
@@ -1527,10 +1631,13 @@ class PredictWorker(QThread):
 
     def run(self):
         try:
-            res = self.engine.predict(self.raw, known_id=self.known_id, known_baseline=self.known_baseline,
+            raw = self.raw
+            if raw is None and self.raw_loader is not None:
+                raw = self.raw_loader()
+            res = self.engine.predict(raw, known_id=self.known_id, known_baseline=self.known_baseline,
                                       normal_force=self.normal_force)
-            minfo = motion_summary(self.raw, res["baseline"], self.normal_force)
-            self.done.emit({"res": res, "minfo": minfo, **self.meta})
+            minfo = motion_summary(raw, res["baseline"], self.normal_force)
+            self.done.emit({"res": res, "raw": raw, "minfo": minfo, **self.meta})
         except Exception as exc:  # pragma: no cover
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
@@ -1553,37 +1660,50 @@ class BatchWorker(QThread):
         try:
             total = len(self.items)
             for idx, it in enumerate(self.items):
+                if self.isInterruptionRequested():
+                    break
                 name = it.get("id") or it.get("name", "")
                 self.progress.emit(idx + 1, total, str(name))
-                if it["kind"] == "file":
-                    pth = Path(it["path"])
-                    try:
-                        raw = read_sensor_csv_bytes(pth.read_bytes(), source=pth.name)
-                    except Exception as exc:
-                        out.append({"source": pth.name, "id": None, "err": f"读取失败：{exc}"})
-                        continue
-                    t0 = time.time()
-                    res = self.engine.predict(raw, known_id=None, known_baseline=None, normal_force=self.normal_force)
-                    ms = (time.time() - t0) * 1000
-                    q = float(res["quality_prob"])
-                    verdict, vkey = verdict_of(q)
-                    out.append({"source": pth.name, "id": None, "res": res, "q": q, "verdict": verdict, "vkey": vkey,
-                                "ms": ms, "note": "上传文件，基线为启发式估计", "err": None})
-                else:
-                    rid = it["id"]
-                    row = self.engine.ds_df.loc[self.engine.ds_df["id"] == rid].iloc[0]
-                    raw = read_sensor_csv(DATA / "raw" / f"{rid}.csv")
-                    t0 = time.time()
-                    res = self.engine.predict(raw, known_id=rid, known_baseline=float(row["基线F_N"]),
-                                              normal_force=self.normal_force)
-                    ms = (time.time() - t0) * 1000
-                    q = float(res["quality_prob"])
-                    verdict, vkey = verdict_of(q)
-                    err = float(res["pred_ensemble"]) - float(row["摩擦系数mu"])
-                    out.append({"source": f"样例 {rid} · {row['source_name']}", "id": rid, "res": res, "q": q,
-                                "verdict": verdict, "vkey": vkey, "ms": ms,
-                                "note": f"{row['实验族']} ｜ 标签 {float(row['摩擦系数mu']):.4f} ｜ 误差 {err:+.4f}",
-                                "err": None})
+                source = it.get("name") or (f"样例 {it.get('id')}" if it.get("id") else str(name))
+                item_id = it.get("id") if it.get("kind") != "file" else None
+                try:
+                    if it["kind"] == "file":
+                        pth = Path(it["path"])
+                        source = pth.name
+                        try:
+                            raw = read_sensor_csv_bytes(pth.read_bytes(), source=pth.name)
+                        except Exception as exc:
+                            out.append({"source": pth.name, "id": None, "err": f"读取失败：{exc}"})
+                            continue
+                        t0 = time.time()
+                        res = self.engine.predict(raw, known_id=None, known_baseline=None,
+                                                  normal_force=self.normal_force)
+                        ms = (time.time() - t0) * 1000
+                        q = float(res["quality_prob"])
+                        verdict, vkey = verdict_of(q)
+                        out.append({"source": pth.name, "id": None, "res": res, "q": q, "verdict": verdict, "vkey": vkey,
+                                    "ms": ms, "note": "上传文件，基线为启发式估计", "err": None})
+                    else:
+                        rid = it["id"]
+                        row = self.engine.ds_df.loc[self.engine.ds_df["id"] == rid].iloc[0]
+                        source = f"样例 {rid} · {row['source_name']}"
+                        raw = read_sensor_csv(DATA / "raw" / f"{rid}.csv")
+                        t0 = time.time()
+                        res = self.engine.predict(raw, known_id=rid, known_baseline=float(row["基线F_N"]),
+                                                  normal_force=self.normal_force)
+                        ms = (time.time() - t0) * 1000
+                        q = float(res["quality_prob"])
+                        verdict, vkey = verdict_of(q)
+                        mu_label = float(row["摩擦系数mu"])
+                        err = float(res["pred_ensemble"]) - mu_label
+                        note = (f"{row['实验族']} ｜ 标签 {mu_label:.4f} ｜ 误差 {err:+.4f}" if np.isfinite(mu_label)
+                                else f"{row['实验族']} ｜ 标签 μ 无效（非数值），不计算误差")
+                        out.append({"source": source, "id": rid, "res": res, "q": q,
+                                    "verdict": verdict, "vkey": vkey, "ms": ms, "note": note, "err": None})
+                except Exception as exc:
+                    out.append({"source": source, "id": item_id,
+                                "err": f"分析失败：{type(exc).__name__}: {exc}"})
+                    continue
             self.done.emit(out)
         except Exception as exc:  # pragma: no cover
             self.failed.emit(f"{type(exc).__name__}: {exc}")
