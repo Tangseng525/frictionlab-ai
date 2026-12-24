@@ -4,6 +4,10 @@
 
 ## [2.2.0] — 2026-12
 
+### Windows 安装包与发布
+- 新增 Inno Setup 安装包脚本 `packaging/installer.iss` 与构建脚本 `packaging/build_installer.py`，产出 `FrictionLabAI_Setup_v2.2.0.exe`：中文向导、GPL-3.0 许可页、安装模式选择（所有用户 / 当前用户）、自定义安装路径、开始菜单文件夹、桌面快捷方式、启动选项、开始菜单卸载入口与系统卸载项，安装包内嵌品牌向导图与 SHA256 校验文件。
+- README 新增完整「Windows 下载与安装」章节（下载、SmartScreen 说明、安装步骤、卸载、系统要求、校验方法）；GitHub Release `v2.2.0` 上传安装包与 `SHA256SUMS.txt`。
+
 ### 模型与数据（Z 轴修复 + 全量重训）
 - 修复历史表头解析 bug：旧分类器因 `"Y" in c` 把 `YSC-…加速度_Z / 角速度_Z` 误判为 Y 轴，导致旧特征中 `az/gz` 恒为 0；新解析器按轴结尾识别并支持中英文、带单位、无表头列序自动判定。
 - 新增 `src/rebuild_features_from_dataset.py`，从 `data/raw` 重建 96 维特征与 8×192 窗口（229/229 条恢复 Z 轴），全量重训经典/物理/深度/PGAP-Net/质量模型并重新导出 5 折 ONNX（误差 < 1e-6）。

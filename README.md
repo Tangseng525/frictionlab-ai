@@ -9,6 +9,8 @@
   <img src="https://img.shields.io/badge/Training-PyTorch%202.14-EE4C2C?logo=pytorch&logoColor=white" alt="PyTorch">
   <img src="https://img.shields.io/badge/3D-Blender%205.3%20Cycles-F5792A?logo=blender&logoColor=white" alt="Blender">
   <img src="https://img.shields.io/badge/pytest-18%20passed-brightgreen" alt="Tests">
+  <img src="https://img.shields.io/badge/Release-v2.2.0-0E7490" alt="Release v2.2.0">
+  <img src="https://img.shields.io/badge/Installer-Windows%20x64-0078D4?logo=windows&logoColor=white" alt="Windows Installer">
   <a href="https://github.com/Tangseng525/frictionlab-ai/actions/workflows/ci.yml"><img src="https://github.com/Tangseng525/frictionlab-ai/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 </p>
 
@@ -20,8 +22,80 @@
 
 ---
 
+## Windows 下载与安装
+
+> 普通用户**无需安装 Python、PyTorch、CUDA 或任何依赖**，下载安装包后双击即可完成安装；应用完全本地运行，不联网、不上传数据。
+
+### 1. 下载
+
+1. 打开 **[Releases · v2.2.0](https://github.com/Tangseng525/frictionlab-ai/releases/tag/v2.2.0)**（或 [最新 Release](https://github.com/Tangseng525/frictionlab-ai/releases/latest)）。
+2. 在页面下方 **Assets** 中下载：
+   - `FrictionLabAI_Setup_v2.2.0.exe`（Windows 安装包，100.6 MB）
+   - `SHA256SUMS.txt`（安装包校验值）
+3. （可选）校验安装包完整性：在下载目录打开 PowerShell / CMD 执行
+
+```powershell
+certutil -hashfile FrictionLabAI_Setup_v2.2.0.exe SHA256
+```
+
+v2.2.0 安装包的 SHA256 为：
+
+```text
+417c3c027621fded3c190c1ec4049f7eb70804a509a84a67b0ec43659c50874b
+```
+
+将输出与上方 SHA256（或 `SHA256SUMS.txt`、Release 说明）对比，一致即可安装。
+
+### 2. 安装步骤
+
+1. 双击运行 `FrictionLabAI_Setup_v2.2.0.exe`。
+2. 若 Windows Defender SmartScreen 提示“Windows 已保护你的电脑”（本项目未购买商业代码签名证书），点击 **更多信息 → 仍要运行**。
+3. 按中文安装向导依次操作：
+   - **欢迎页**：查看软件简介，点击“下一步”。
+   - **许可协议**：阅读并接受 GPL-3.0-or-later 许可证。
+   - **选择安装模式**：可选“为所有用户安装”（默认安装到 `C:\Program Files\FrictionLab AI`，需要管理员权限）或“仅为我安装”（默认 `%LOCALAPPDATA%\Programs\FrictionLab AI`，无需管理员权限）。
+   - **选择目标位置**：可点击“浏览”自由修改安装路径（例如 `D:\Apps\FrictionLab AI`）。
+   - **选择开始菜单文件夹**：默认 `FrictionLab AI`，可修改或禁用。
+   - **选择附加任务**：可勾选“创建桌面快捷方式”（默认勾选）。
+   - **准备安装 → 安装**：等待解压完成（约 390 MB 程序文件，通常数十秒）。
+   - **完成**：可勾选“立即启动 FrictionLab AI”，首次启动会显示三步使用引导。
+4. 安装完成后，可从桌面快捷方式、开始菜单 `FrictionLab AI` 或 Windows 搜索启动应用。
+
+### 3. 卸载
+
+- **Windows 11**：设置 → 应用 → 已安装的应用 → 搜索 `FrictionLab AI` → `…` → 卸载。
+- **Windows 10**：设置 → 应用 → 应用和功能 → `FrictionLab AI` → 卸载；或控制面板 → 程序和功能。
+- 也可从开始菜单 → `FrictionLab AI` → **卸载 FrictionLab AI** 启动卸载程序。
+- 卸载会移除程序文件、开始菜单/桌面快捷方式与注册表卸载项；用户配置 `%APPDATA%\FrictionLabAI\config.json` 与日志 `%LOCALAPPDATA%\FrictionLabAI\frictionlab.log` 会保留，如需彻底清理可手动删除这两个文件夹。
+
+### 4. 系统要求
+
+| 项目 | 要求 |
+|---|---|
+| 操作系统 | Windows 10 1809（x64）或 Windows 11（x64） |
+| 磁盘空间 | 安装后约 390 MB；建议预留 1 GB 可用空间 |
+| 内存 | 4 GB 及以上（推荐 8 GB） |
+| 显卡 | 无需独立显卡；推理使用 ONNX Runtime CPU，首次加载模型约 4 秒 |
+| 网络 | 安装与运行均不需要联网（完全本地推理） |
+| 显示 | 建议 1440×900 及以上；1366×768 等小屏幕自动启用滚动布局 |
+| Python | **不需要**（安装包已内置运行时、模型、数据与 3D 素材） |
+
+### 5. 常见问题
+
+- **双击后 SmartScreen 拦截？** 点击“更多信息 → 仍要运行”。本项目为课程开源项目，未购买商业代码签名证书；可先按上文校验 SHA256。
+- **提示需要管理员权限？** 在安装模式对话框选择“仅为我安装”即可无需管理员权限安装到当前用户目录；或右键安装包选择“以管理员身份运行”为所有用户安装。
+- **首次启动较慢？** 首次加载 5 折 ONNX 模型约 4 秒，启动页会显示进度；后续启动更快。若启动失败，日志位于 `%LOCALAPPDATA%\FrictionLabAI\frictionlab.log`。
+- **如何更新？** 下载新版安装包覆盖安装即可，安装程序会保留您的配置与桌面/开始菜单快捷方式；卸载旧版不会删除用户配置。
+- **静默安装（机房/实验室批量部署）**：
+  ```powershell
+  FrictionLabAI_Setup_v2.2.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR="D:\Apps\FrictionLab AI"
+  ```
+
+---
+
 ## 目录
 
+- [Windows 下载与安装](#windows-下载与安装)
 - [为什么做这个项目](#为什么做这个项目)
 - [核心能力](#核心能力)
 - [关键结果](#关键结果)
@@ -135,25 +209,29 @@
 cd 02_代码
 ```
 
-**方式 A（推荐）：独立桌面应用（无需安装 Python）**
+**方式 A（推荐普通用户）：下载 Windows 安装包，无需 Python**
+
+前往 [Releases](https://github.com/Tangseng525/frictionlab-ai/releases/latest) 下载 `FrictionLabAI_Setup_v2.2.0.exe`，双击按向导安装（详见上文 [Windows 下载与安装](#windows-下载与安装)）。
+
+**方式 B（开发者）：本地构建独立应用与安装包**
 
 ```bash
-# 本机已构建时直接运行（或双击 启动工作台.bat，优先调用 exe）
-dist\FrictionLabAI\FrictionLabAI.exe
-
-# 克隆仓库后首次生成（约 389MB，构建产物未纳入 Git）
+cd 02_代码
 pip install -r requirements-app.txt pyinstaller
-python packaging\build_exe.py
+python packaging\build_exe.py         # 生成 dist\FrictionLabAI\FrictionLabAI.exe（约 390 MB）
+# 安装 Inno Setup 6（仅打包安装包需要）：
+winget install JRSoftware.InnoSetup
+python packaging\build_installer.py   # 生成 dist\installer\FrictionLabAI_Setup_v2.2.0.exe
 ```
 
-**方式 B：源码运行（轻量桌面依赖，不含 PyTorch，自动使用 ONNX Runtime 5 折 PGAP-Net）**
+**方式 C：源码运行（轻量桌面依赖，不含 PyTorch，自动使用 ONNX Runtime 5 折 PGAP-Net）**
 
 ```bash
 pip install -r requirements-app.txt
 python src/desktop_app.py
 ```
 
-**方式 C：完整开发 / 复现环境（训练、图表、报告、PPT 与测试）**
+**方式 D：完整开发 / 复现环境（训练、图表、报告、PPT 与测试）**
 
 ```bash
 pip install -r requirements-dev.txt   # 或 requirements.txt（等价）；锁定版本见 requirements-lock.txt
@@ -225,7 +303,7 @@ python packaging/build_exe.py
 │   │   ├── make_viewport_assets.py / make_ppt_assets.py  素材后期与 PPT 图表生成
 │   │   └── build_report_latex.py / build_ppt.py           报告与 PPT 生成
 │   ├── tests/                  18 项 pytest：规则、固定输入→输出回归、双后端一致性、CSV 解析、界面点击与 3D 素材、UI 冒烟
-│   ├── packaging/              PyInstaller 打包脚本、版本信息 2.2.0.0 与图标
+│   ├── packaging/              PyInstaller 打包脚本、Inno Setup 安装包脚本（installer.iss）、中文语言文件与向导品牌图
 │   ├── data/                   229 条独立波形、v5 标签、96 维特征、重采样张量
 │   ├── assets/                 Blender 影片 / 视口素材、CC0 HDRI 与 PBR 贴图、字体、图标
 │   └── outputs/                指标、OOF 预测、模型（.pt/.onnx）、图表与 PPT 素材
