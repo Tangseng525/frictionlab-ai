@@ -1,6 +1,6 @@
 # 模型卡（Model Card）— FrictionLab AI v3.0.0
 
-> 适用版本：`FrictionLab AI 3.0.0`（Aurora Telemetry Studio，2026-12）  
+> 适用版本：`FrictionLab AI 3.0.0`（离线推理桌面工作台，2026-12）  
 > 适用范围：全国大学生物理实验竞赛「金属与冰的摩擦系数测量」自研装置导出的多通道力传感器 CSV；教学与科研辅助用途。
 
 ## 1. 模型概述

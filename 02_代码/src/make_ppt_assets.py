@@ -329,7 +329,7 @@ def make_e1_chart() -> None:
     )
     ax.invert_yaxis()
     ax.set_yticks(y)
-    ax.set_yticklabels(df["label"], fontsize=16.0)
+    ax.set_yticklabels(df["label"], fontsize=17.5)
     for i, lbl in enumerate(ax.get_yticklabels()):
         if i == 0:
             lbl.set_fontweight("bold")
@@ -347,15 +347,15 @@ def make_e1_chart() -> None:
             f"{v:.4f}",
             va="center",
             ha="left",
-            fontsize=13.8,
+            fontsize=15.2,
             color=TEAL if i == 0 else ("#B45309" if "PGAP" in str(df.loc[i, "model"]) else INK),
             fontweight="bold" if i == 0 or "PGAP" in str(df.loc[i, "model"]) else "normal",
             zorder=5,
         )
     ax.set_xlim(0, 0.064)
     ax.set_xticks([0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06])
-    ax.set_xticklabels(["0", "0.01", "0.02", "0.03", "0.04", "0.05", "0.06"], fontsize=14)
-    ax.set_xlabel("MAE（越低越好）", fontsize=14.8, labelpad=7)
+    ax.set_xticklabels(["0", "0.01", "0.02", "0.03", "0.04", "0.05", "0.06"], fontsize=15.5)
+    ax.set_xlabel("MAE（越低越好）", fontsize=16.2, labelpad=7)
     ax.grid(axis="x", color=GRID, linewidth=0.9, zorder=0)
     for side in ("top", "right", "left"):
         ax.spines[side].set_visible(False)
@@ -368,7 +368,7 @@ def make_e1_chart() -> None:
         Patch(facecolor=AMBER, label="PGAP-Net v3 / 深度"),
         Patch(facecolor="#B8C7D6", label="物理基线"),
     ]
-    ax.legend(handles=legend, loc="upper right", bbox_to_anchor=(1.0, 0.99), frameon=False, fontsize=12.4, handlelength=1.1)
+    ax.legend(handles=legend, loc="upper right", bbox_to_anchor=(1.0, 0.99), frameon=False, fontsize=13.8, handlelength=1.1)
     fig.tight_layout(pad=0.35)
     fig.savefig(OUT / "e1_models.png", transparent=True)
     plt.close(fig)
@@ -402,24 +402,24 @@ def make_e5_chart() -> None:
     ax.barh(y + h / 2, df["F1_pos_mean"], height=h, color=AMBER, label="正类 F1", zorder=3)
     ax.invert_yaxis()
     ax.set_yticks(y)
-    ax.set_yticklabels(names, fontsize=15.0)
+    ax.set_yticklabels(names, fontsize=16.5)
     for i, lbl in enumerate(ax.get_yticklabels()):
         if i == best_auc:
             lbl.set_fontweight("bold")
             lbl.set_color(TEAL)
     for i in range(len(df)):
         v1, v2 = df.loc[i, "ROC_AUC_mean"], df.loc[i, "F1_pos_mean"]
-        ax.text(v1 + 0.010, i - h / 2, f"{v1:.3f}", va="center", fontsize=12.8, color=TEAL, fontweight="bold" if i == best_auc else "normal")
-        ax.text(v2 + 0.010, i + h / 2, f"{v2:.3f}", va="center", fontsize=12.8, color="#B45309", fontweight="bold" if i == best_f1 else "normal")
+        ax.text(v1 + 0.010, i - h / 2, f"{v1:.3f}", va="center", fontsize=14.2, color=TEAL, fontweight="bold" if i == best_auc else "normal")
+        ax.text(v2 + 0.010, i + h / 2, f"{v2:.3f}", va="center", fontsize=14.2, color="#B45309", fontweight="bold" if i == best_f1 else "normal")
     ax.set_xlim(0, 0.94)
     ax.set_xticks([0, 0.2, 0.4, 0.6, 0.8])
-    ax.set_xticklabels(["0", "0.20", "0.40", "0.60", "0.80"], fontsize=13.5)
+    ax.set_xticklabels(["0", "0.20", "0.40", "0.60", "0.80"], fontsize=15.0)
     ax.grid(axis="x", color=GRID, linewidth=0.9, zorder=0)
     for side in ("top", "right", "left"):
         ax.spines[side].set_visible(False)
     ax.spines["bottom"].set_color("#C2D3E2")
     ax.tick_params(axis="both", length=0, pad=5)
-    ax.legend(loc="lower right", frameon=False, fontsize=13.2, ncol=1, handlelength=1.1)
+    ax.legend(loc="lower right", frameon=False, fontsize=14.6, ncol=1, handlelength=1.1)
     fig.tight_layout(pad=0.35)
     fig.savefig(OUT / "e5_quality.png", transparent=True)
     plt.close(fig)
@@ -440,12 +440,12 @@ def make_e6_chart() -> None:
     ax.barh(y, df["MAE"], height=0.58, color=colors, zorder=3)
     ax.invert_yaxis()
     ax.set_yticks(y)
-    ax.set_yticklabels(labels, fontsize=15.0)
+    ax.set_yticklabels(labels, fontsize=16.5)
     for i, v in enumerate(df["MAE"]):
-        ax.text(v + 0.0012, i, f"{v:.4f}", va="center", fontsize=13.2, color=INK, fontweight="bold" if v >= 0.045 else "normal")
+        ax.text(v + 0.0012, i, f"{v:.4f}", va="center", fontsize=14.6, color=INK, fontweight="bold" if v >= 0.045 else "normal")
     ax.set_xlim(0, 0.068)
     ax.set_xticks([0, 0.015, 0.03, 0.045, 0.06])
-    ax.set_xticklabels(["0", "0.015", "0.030", "0.045", "0.060"], fontsize=13.2)
+    ax.set_xticklabels(["0", "0.015", "0.030", "0.045", "0.060"], fontsize=14.8)
     ax.grid(axis="x", color=GRID, linewidth=0.9, zorder=0)
     for side in ("top", "right", "left"):
         ax.spines[side].set_visible(False)

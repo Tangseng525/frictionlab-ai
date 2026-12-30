@@ -146,9 +146,9 @@ GLASS = RGBColor(0x0D, 0x1B, 0x33)
 SW, SH = 13.333, 7.5
 ML, MR = 0.72, 0.72
 CW = SW - ML - MR
-BAND_Y = 6.46
-BAND_H = 0.52
-FOOTER_Y = 7.16
+BAND_Y = 6.38
+BAND_H = 0.56
+FOOTER_Y = 7.12
 
 prs = Presentation()
 prs.slide_width = Inches(SW)
@@ -158,8 +158,16 @@ BLANK = prs.slide_layouts[6]
 
 # ----------------------------------------------------------------------------- 基础绘图工具
 def _set_font(run, name: str, size: float, bold: bool = False, color: RGBColor = INK, italic: bool = False) -> None:
-    if name != MONO:
-        size = round(size * FONT_SCALE, 1)
+    if name == MONO:
+        size = round(size * 1.16, 1)
+    elif size <= 11.5:
+        size = round(max(size * 1.34, 12.0), 1)
+    elif size <= 16.0:
+        size = round(size * 1.26, 1)
+    elif size <= 24.0:
+        size = round(size * 1.16, 1)
+    else:
+        size = round(size * 1.12, 1)
     run.font.size = Pt(size)
     run.font.bold = bold
     run.font.italic = italic
@@ -313,7 +321,7 @@ def header(slide, kicker: str, title: str, page: int, dark: bool = False, title_
     tb(slide, ML, FOOTER_Y, 9.0, 0.24, "FrictionLab AI v3.0  ｜  人工智能导论（理工）课程大作业",
        size=9.4, color=MUTED if not dark else D_MUTED, line_spacing=1.0)
     # 全篇页码严格统一位置与字号
-    tb(slide, SW - MR - 1.15, FOOTER_Y, 1.15, 0.24, f"{page:02d} / 16", size=9.8, bold=True,
+    tb(slide, SW - MR - 1.45, FOOTER_Y, 1.45, 0.26, f"{page:02d} / 16", size=9.8, bold=True,
        color=TEAL if not dark else CYAN_LIGHT, font=NUM, align=PP_ALIGN.RIGHT, line_spacing=1.0)
 
 
@@ -463,11 +471,11 @@ for i, (num, stitle, desc) in enumerate(steps):
        anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.0)
     tb(s, ML + 0.62, yy - 0.02, 4.9, 0.29, stitle, size=14.6, bold=True, color=INK, line_spacing=1.0)
     tb(s, ML + 0.62, yy + 0.28, 4.95, 0.28, desc, size=12.0, color=BODY, line_spacing=1.0)
-rect(s, ML, 5.50, 5.76, 0.72, fill=INDIGO_TINT, radius=0.10, line=RGBColor(0xC7, 0xD2, 0xFE), line_w=0.6)
-rect(s, ML + 0.14, 5.62, 0.05, 0.48, fill=INDIGO)
-tb(s, ML + 0.30, 5.54, 5.28, 0.64,
-   "旧规则管线换工况需重调参数，且仅输出点估计而不给出置信区间；历史 v2 / APP / v5 三版标签口径存在显著分歧。",
-   size=11.0, color=BODY, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.18)
+rect(s, ML, 5.48, 5.76, 0.74, fill=INDIGO_TINT, radius=0.10, line=RGBColor(0xC7, 0xD2, 0xFE), line_w=0.6)
+rect(s, ML + 0.14, 5.60, 0.05, 0.50, fill=INDIGO)
+tb(s, ML + 0.30, 5.52, 5.28, 0.66,
+   "旧规则换工况需重调参数且无置信区间；历史 v2 / APP / v5 标签存在显著分歧。",
+   size=10.6, color=BODY, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.18)
 
 label_line(s, 6.95, 1.56, 5.6, "本项目原始数据审计证据", color=INDIGO)
 cards = [
@@ -480,12 +488,12 @@ for i, (lab, val, note, col) in enumerate(cards):
     cx = 6.95 + (i % 2) * 2.87
     cy = 1.98 + (i // 2) * 1.50
     stat_card(s, cx, cy, 2.70, 1.38, lab, val, note, accent=col, value_size=25)
-rect(s, 6.95, 5.06, 5.66, 1.16, fill=NAVY, radius=0.12)
-rect(s, 6.95, 5.06, 0.07, 1.16, fill=CYAN_LIGHT)
-tb(s, 7.18, 5.20, 3.2, 0.24, "核心研究命题", size=10.6, bold=True, color=CYAN_LIGHT, line_spacing=1.0)
-tb(s, 7.18, 5.48, 5.24, 0.64,
-   "如何把单条 CSV 转化为「可信 μ 读数 + 共形置信区间 + 质量风险 + 3D 过程重建」，系统性替代低效人工复核？",
-   size=12.4, bold=True, color=WHITE, line_spacing=1.22)
+rect(s, 6.95, 5.02, 5.66, 1.24, fill=NAVY, radius=0.12)
+rect(s, 6.95, 5.02, 0.07, 1.24, fill=CYAN_LIGHT)
+tb(s, 7.18, 5.16, 3.2, 0.26, "核心研究命题", size=10.6, bold=True, color=CYAN_LIGHT, line_spacing=1.0)
+tb(s, 7.18, 5.46, 5.24, 0.68,
+   "如何将单条 CSV 转化为「可信 μ 读数 + 共形区间 + 质量风险 + 3D 重建」，替代低效人工复核？",
+   size=11.6, bold=True, color=WHITE, line_spacing=1.24)
 implication(s, "项目目标不止于训练单一回归器，而是打通从数据审计、物理建模到桌面端测控闭环的完整研究工具链。")
 
 # ============================================================================= S3 方案总览
@@ -498,13 +506,13 @@ tb(s, ML + 1.16, 1.56, CW - 1.35, 0.56,
    "多通道力传感器 CSV：法向/切向力 · 三轴加速度 · 三轴角速度 · 温度 · 时间  ｜  内置 229 条索引与外部 CSV 拖拽",
    size=11.6, bold=True, color=D_TEXT, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.0)
 outs = [
-    ("01", "共形校准 μ 读数", f"集成输出 μ 与 4 分量对照；样例 000 预测 {S000_MU:.4f}（真值 {S000_TRUE:.4f}），附 Mondrian 90% 区间。",
+    ("01", "共形校准 μ 读数", f"集成输出 μ 与 4 分量；样例 000 预测 {S000_MU:.4f}（真值 {S000_TRUE:.4f}），附 90% 共形区间。",
      "解决 · 点估计无置信边界", TEAL),
-    ("02", "校准质量门与诊断", f"LR+GBDT 校准集成 AUC {float(Q_ENS['ROC_AUC_mean']):.3f}，自动识别尖峰、波动、多段牵引与欠采样风险。",
+    ("02", "校准质量门与诊断", f"LR+GBDT 校准集成 AUC {float(Q_ENS['ROC_AUC_mean']):.3f}，自动识别尖峰、波动与欠采样。",
      "解决 · 测量可信度难判别", INDIGO),
-    ("03", "17 帧多视角 3D 舞台", "Blender Cycles 渲染金属滑块精灵图集，60 fps 实时驱动冰面折射与推进。",
+    ("03", "3D 多视角舞台", "Blender Cycles 渲染 17 帧滑块图集，60 fps 驱动冰面折射与推进。",
      "解决 · 启停过程不够直观", CYAN),
-    ("04", "批量雷达与导出", "最多 30 条 CSV 后台并行筛查，二维风险-摩擦雷达图锁定离群样本，支持 JSON/CSV 归档。",
+    ("04", "批量雷达与导出", "最多 30 条 CSV 并行筛查，二维雷达定位离群样本并导出归档。",
      "解决 · 批量整理耗时易错", AMBER),
 ]
 cw4 = (CW - 3 * 0.20) / 4
@@ -514,8 +522,8 @@ for i, (num, title, desc, tag, col) in enumerate(outs):
     rect(s, x, 2.41, cw4, 3.38, fill=WHITE, line=HAIR, radius=0.11)
     rect(s, x, 2.41, cw4, 0.06, fill=col)
     tb(s, x + 0.20, 2.60, 1.0, 0.62, num, size=36, bold=True, color=col, font=NUM, line_spacing=1.0)
-    tb(s, x + 0.20, 3.24, cw4 - 0.36, 0.34, title, size=15.0, bold=True, color=INK, line_spacing=1.05)
-    tb(s, x + 0.20, 3.68, cw4 - 0.38, 1.46, desc, size=11.6, color=BODY, line_spacing=1.34)
+    tb(s, x + 0.20, 3.24, cw4 - 0.34, 0.36, title, size=14.0, bold=True, color=INK, line_spacing=1.05)
+    tb(s, x + 0.20, 3.68, cw4 - 0.36, 1.44, desc, size=10.8, color=BODY, line_spacing=1.32)
     hline(s, x + 0.20, 5.20, cw4 - 0.40, color=HAIR, width=0.7)
     tb(s, x + 0.20, 5.30, cw4 - 0.36, 0.36, tag, size=10.6, bold=True, color=col, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.05)
 tb(s, ML, 5.96, CW, 0.30,
@@ -527,54 +535,54 @@ implication(s, "四大模块共享同一 core/rules 规则层与 ONNX 推理后�
 s = prs.slides.add_slide(BLANK)
 add_bg(s, "bg_dark_a.jpg")
 header(s, "03  应用演示（一）· 实时测控", "Aurora Telemetry Studio v3.0：影院级 3D 舞台与共形仪表舱", 4, dark=True, title_size=24.2)
-shot_h = place_shot(s, "shot_predict.png", ML, 1.56, 7.20, 1600, 44, 981)
-tb(s, ML, 1.56 + shot_h + 0.08, 7.20, 0.24,
-   f"页面 01 实时测控（样例 000：μ = {S000_MU:.4f}，风险 {S000_RISK:.1f}% → 质量可用，含共形游标尺与三模态示波器）",
-   size=9.6, color=D_MUTED, align=PP_ALIGN.CENTER, line_spacing=1.0)
-vx, vy, vw = 8.14, 1.56, 4.47
+shot_h = place_shot(s, "shot_predict.png", ML, 1.56, 6.96, 1600, 44, 981)
+tb(s, ML, 1.56 + shot_h + 0.12, 6.96, 0.28,
+   f"页面 01 实时测控（样例 000：μ = {S000_MU:.4f}，风险 {S000_RISK:.1f}% 质量可用）",
+   size=9.2, color=D_MUTED, align=PP_ALIGN.CENTER, line_spacing=1.0)
+vx, vy, vw = 7.98, 1.56, 4.63
 vh = place_shot(s, "shot_viewport.png", vx, vy, vw, 1120, 32, 560)
-tb(s, vx, vy + vh + 0.07, vw, 0.22,
-   "Blender 5.3.1 Cycles 17 帧多视角滑块 · 60 fps 冰面折射",
-   size=9.5, color=D_MUTED, align=PP_ALIGN.CENTER, line_spacing=1.0)
+tb(s, vx, vy + vh + 0.08, vw, 0.26,
+   "Blender 5.3.1 Cycles 17 帧滑块 · 60 fps 折射",
+   size=9.0, color=D_MUTED, align=PP_ALIGN.CENTER, line_spacing=1.0)
 rows = [
-    ("共形游标尺", f"4 模型指针同轴对齐，直观呈现 90% Mondrian 区间（±{CONF_OK_Q:.4f}）", CYAN_LIGHT),
-    ("三模态示波", "一键切换推力+注意力 / 三轴加速度 / 温度角速度，与 3D 双向联动", VIOLET),
-    ("质量门校准", f"样例 000 风险由旧版误报降至 {S000_RISK:.1f}%，判定「质量可用」", EMERALD_LIGHT),
-    ("归因光谱", "Top 6 双极霓虹特征贡献与呼吸灯诊断日志，支持倍速与大屏精览", AMBER_LIGHT),
+    ("共形游标尺", f"4 模型对齐，90% 区间 ±{CONF_OK_Q:.4f}", CYAN_LIGHT),
+    ("三模态示波", "推力 / 加速度 / 温度联动 3D", VIOLET),
+    ("质量门校准", f"样例 000 风险 {S000_RISK:.1f}%，质量可用", EMERALD_LIGHT),
+    ("归因光谱", "Top 6 双极归因与诊断，支持大屏", AMBER_LIGHT),
 ]
-ry = vy + vh + 0.36
+ry = vy + vh + 0.42
 for lab, txt, col in rows:
-    rect(s, vx, ry + 0.04, 0.05, 0.40, fill=col)
-    tb(s, vx + 0.14, ry, 1.05, 0.24, lab, size=10.8, bold=True, color=col, line_spacing=1.0)
-    tb(s, vx + 1.22, ry - 0.01, vw - 1.22, 0.46, txt, size=10.4, color=D_BODY, line_spacing=1.15)
-    ry += 0.50
-implication(s, "彻底告别传统灰框界面：悬浮 Command Deck 释放 100% 视野，研究者在同一窗口完成读数、校准与 3D 过程回放。", dark=True)
+    rect(s, vx, ry + 0.04, 0.05, 0.34, fill=col)
+    tb(s, vx + 0.14, ry, 1.12, 0.32, lab, size=9.8, bold=True, color=col, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.0)
+    tb(s, vx + 1.30, ry, vw - 1.30, 0.38, txt, size=9.6, color=D_BODY, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.12)
+    ry += 0.47
+implication(s, "悬浮顶栏释放全屏视野，在同一离线窗口完成读数、共形校准与 3D 过程回放。", dark=True)
 
 # ============================================================================= S5 应用演示二（浅色）
 s = prs.slides.add_slide(BLANK)
 add_bg(s, "bg_light_d.jpg")
 header(s, "04  应用演示（二）· 筛查与图谱", "批量雷达、冰面图谱与模型引擎构成完整桌面闭环", 5, accent=EMERALD)
-shot_w = 5.76
-sh = place_shot(s, "shot_batch.png", ML, 1.56, shot_w, 1600, 44, 981)
-place_shot(s, "shot_overview.png", SW - MR - shot_w, 1.56, shot_w, 1600, 44, 981)
-tb(s, ML, 1.56 + sh + 0.08, shot_w, 0.24,
-   "页面 02 批量筛查：二维风险-摩擦雷达图 + 可筛选/排序汇总表",
-   size=10.0, color=MUTED, align=PP_ALIGN.CENTER, line_spacing=1.0)
-tb(s, SW - MR - shot_w, 1.56 + sh + 0.08, shot_w, 0.24,
-   "页面 03 冰面图谱：μ 分布 KDE、双环质量门、Spearman 散点矩阵",
-   size=10.0, color=MUTED, align=PP_ALIGN.CENTER, line_spacing=1.0)
+shot_w = 5.55
+sh = place_shot(s, "shot_batch.png", ML, 1.48, shot_w, 1600, 44, 981)
+place_shot(s, "shot_overview.png", SW - MR - shot_w, 1.48, shot_w, 1600, 44, 981)
+tb(s, ML, 1.48 + sh + 0.06, shot_w, 0.26,
+   "页面 02 批量筛查：风险-摩擦雷达图 + 可筛选汇总表",
+   size=9.5, color=MUTED, align=PP_ALIGN.CENTER, line_spacing=1.0)
+tb(s, SW - MR - shot_w, 1.48 + sh + 0.06, shot_w, 0.26,
+   "页面 03 冰面图谱：KDE 分布、质量门与 Spearman 散点",
+   size=9.5, color=MUTED, align=PP_ALIGN.CENTER, line_spacing=1.0)
 feats = [
-    ("批量雷达筛查", "一次导入最多 30 个 CSV，后台线程并行推理\n双击异常散点行即刻跳回实时测控复核", INDIGO),
-    ("冰面数据图谱", "229 条独立波形实时统计 · Spearman ρ = 0.755\n直观呈现可用/复核分层与 10 大实验族分布", EMERALD),
-    ("动态模型引擎", "第 4 页 100% 动态读取 JSON/CSV 指标文件\n内置 Blender 5.3.1 720p 电影级参考片播放", AMBER),
+    ("批量雷达筛查", "30 条 CSV 并行 · 双击跳转复核", INDIGO),
+    ("冰面数据图谱", "229 条审计 · Spearman ρ = 0.755", EMERALD),
+    ("动态模型引擎", "直读指标文件 · Blender 参考片", AMBER),
 ]
 fw = (CW - 2 * 0.22) / 3
 for i, (t, d, col) in enumerate(feats):
     x = ML + i * (fw + 0.22)
-    rect(s, x, 5.44, fw, 0.84, fill=WHITE, line=HAIR, radius=0.10)
-    rect(s, x, 5.56, 0.055, 0.60, fill=col)
-    tb(s, x + 0.18, 5.52, fw - 0.28, 0.24, t, size=11.8, bold=True, color=col, line_spacing=1.0)
-    tb(s, x + 0.18, 5.78, fw - 0.30, 0.44, d, size=10.2, color=BODY, line_spacing=1.14)
+    rect(s, x, 5.26, fw, 0.98, fill=WHITE, line=HAIR, radius=0.10)
+    rect(s, x, 5.40, 0.055, 0.70, fill=col)
+    tb(s, x + 0.18, 5.38, fw - 0.28, 0.28, t, size=11.4, bold=True, color=col, line_spacing=1.0)
+    tb(s, x + 0.18, 5.70, fw - 0.30, 0.44, d, size=9.6, color=BODY, line_spacing=1.18)
 implication(s, "全桌面端 4 个工作台均围绕真实科研效率设计：单条精测、批量排雷、图谱审计与模型溯源一站打通。", accent=EMERALD)
 
 # ============================================================================= S6 模型与输出映射
@@ -584,12 +592,12 @@ header(s, "05  架构与输出溯源", "四类结果各司其职，物理模型�
 rect(s, ML, 1.58, 2.28, 3.94, fill=NAVY, radius=0.13)
 pill(s, ML + 0.18, 1.78, 0.74, 0.26, "INPUT", RGBColor(0x1E, 0x56, 0x7A), CYAN_LIGHT, size=8.6)
 tb(s, ML + 0.18, 2.14, 1.95, 0.34, "多通道 CSV", size=17.0, bold=True, color=WHITE, line_spacing=1.0)
-tb(s, ML + 0.18, 2.58, 1.98, 1.05, "力（N）\n三轴加速度\n三轴角速度\n温度（°C）· 时间（s）",
-   size=11.0, color=D_BODY, line_spacing=1.42)
-hline(s, ML + 0.18, 3.78, 1.92, color=RGBColor(0x5B, 0x8C, 0xA8), width=0.6, opacity=0.7)
-tb(s, ML + 0.18, 3.94, 1.92, 0.28, "96 维物理/信号特征", size=10.4, bold=True, color=CYAN_LIGHT, line_spacing=1.15)
-tb(s, ML + 0.18, 4.28, 1.92, 0.28, "8×192 重采样张量", size=10.2, color=D_MUTED, line_spacing=1.15)
-tb(s, ML + 0.18, 4.86, 1.95, 0.30, "并行输入三路引擎", size=9.6, color=D_TEXT, line_spacing=1.15)
+tb(s, ML + 0.18, 2.54, 1.98, 1.24, "力（N）\n三轴加速度\n三轴角速度\n温度 · 时间 (s)",
+   size=10.4, color=D_BODY, line_spacing=1.28)
+hline(s, ML + 0.18, 3.92, 1.92, color=RGBColor(0x5B, 0x8C, 0xA8), width=0.6, opacity=0.7)
+tb(s, ML + 0.18, 4.08, 1.96, 0.30, "96 维物理特征", size=10.0, bold=True, color=CYAN_LIGHT, line_spacing=1.1)
+tb(s, ML + 0.18, 4.44, 1.96, 0.30, "8×192 重采样张量", size=9.6, color=D_MUTED, line_spacing=1.1)
+tb(s, ML + 0.18, 4.94, 1.95, 0.30, "并行输入三路引擎", size=9.4, color=D_TEXT, line_spacing=1.1)
 
 tb(s, 3.08, 3.24, 0.32, 0.44, "→", size=24, bold=True, color=CYAN, font=NUM, align=PP_ALIGN.CENTER,
    anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.0)
@@ -602,9 +610,9 @@ my = 1.58
 for title, desc, tag, col in models:
     rect(s, 3.42, my, 4.42, 1.22, fill=WHITE, line=HAIR, radius=0.11)
     rect(s, 3.42, my + 0.16, 0.06, 0.90, fill=col)
-    tb(s, 3.62, my + 0.14, 3.0, 0.28, title, size=12.8, bold=True, color=INK, line_spacing=1.0)
-    tb(s, 3.62, my + 0.48, 4.04, 0.60, desc, size=10.6, color=BODY, line_spacing=1.24)
-    pill(s, 6.72, my + 0.15, 1.00, 0.26, tag, ICE2 if col != AMBER else AMBER_TINT, col, size=8.0)
+    tb(s, 3.62, my + 0.14, 2.72, 0.30, title, size=12.0, bold=True, color=INK, line_spacing=1.0)
+    tb(s, 3.62, my + 0.50, 4.04, 0.58, desc, size=10.2, color=BODY, line_spacing=1.22)
+    pill(s, 6.40, my + 0.14, 1.32, 0.30, tag, ICE2 if col != AMBER else AMBER_TINT, col, size=8.2)
     my += 1.36
 tb(s, 7.94, 3.24, 0.32, 0.44, "→", size=24, bold=True, color=CYAN, font=NUM, align=PP_ALIGN.CENTER,
    anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.0)
@@ -697,9 +705,9 @@ s.shapes.add_picture(str(ASSET / "e1_models.png"), Inches(ML + 0.14), Inches(1.9
 
 rx = 8.52
 stats = [
-    ("主集成 · MAE", f"{BEST_MAE:.4f}", f"±{BEST_MAE_STD:.4f} ｜ R² {BEST_R2:.3f}", TEAL),
-    ("可用子集 · R²", f"{float(E6_OK['R2']):.3f}", f"MAE {float(E6_OK['MAE']):.4f} ｜ n={int(E6_OK['n'])}", EMERALD),
-    ("PGAP-Net v3", f"{float(PGAP_ROW['MAE_mean']):.4f}", f"89.6k ｜ R² {float(PGAP_ROW['R2_mean']):.3f}", AMBER),
+    ("主集成 · MAE", f"{BEST_MAE:.4f}", f"±{BEST_MAE_STD:.4f} · R² {BEST_R2:.3f}", TEAL),
+    ("可用子集 · R²", f"{float(E6_OK['R2']):.3f}", f"MAE {float(E6_OK['MAE']):.4f} (162)", EMERALD),
+    ("PGAP-Net v3", f"{float(PGAP_ROW['MAE_mean']):.4f}", f"89.6k · R² {float(PGAP_ROW['R2_mean']):.3f}", AMBER),
     ("基线 B0-simple", f"{float(BASE_ROW['MAE_mean']):.4f}", f"MAE 降幅 {DROP_PCT:.1f}%", INDIGO),
 ]
 for i, (lab, val, note, col) in enumerate(stats):
@@ -707,19 +715,19 @@ for i, (lab, val, note, col) in enumerate(stats):
     sy = 1.56 + (i // 2) * 1.32
     stat_card(s, sx, sy, 1.96, 1.20, lab, val, note, accent=col, value_size=23.5)
 
-rect(s, rx, 4.24, 4.09, 2.06, fill=WHITE, line=HAIR, radius=0.12)
-tb(s, rx + 0.20, 4.36, 3.0, 0.24, "v3.0 核心突破", size=10.8, bold=True, color=TEAL, line_spacing=1.0)
+rect(s, rx, 4.24, 4.09, 2.04, fill=WHITE, line=HAIR, radius=0.12)
+tb(s, rx + 0.20, 4.35, 3.0, 0.24, "v3.0 核心突破", size=10.6, bold=True, color=TEAL, line_spacing=1.0)
 obs = [
-    f"GBR-力58（{float(GBR58_ROW['MAE_mean']):.4f}）单模创历史最佳",
-    f"PGAP-Net v3 首超 RF（{float(PGAP_ROW['MAE_mean']):.4f} vs {float(RF_ROW['MAE_mean']):.4f}）",
-    f"较全段均值基线 MAE 下降 {DROP_PCT:.1f}%",
+    f"GBR-力58（{float(GBR58_ROW['MAE_mean']):.4f}）单模最佳",
+    f"PGAP-Net v3 首超 RF（{float(PGAP_ROW['MAE_mean']):.4f}）",
+    f"较全段均值基线 MAE 降 {DROP_PCT:.1f}%",
     "较最强深度基线 CNN-BiGRU 低 18%",
 ]
-oy = 4.68
+oy = 4.66
 for t in obs:
     rect(s, rx + 0.20, oy + 0.08, 0.075, 0.075, fill=CYAN, shape_kind=MSO_SHAPE.OVAL)
-    tb(s, rx + 0.38, oy - 0.02, 3.55, 0.30, t, size=10.6, color=BODY, line_spacing=1.05)
-    oy += 0.37
+    tb(s, rx + 0.38, oy - 0.02, 3.55, 0.30, t, size=10.2, color=BODY, line_spacing=1.05)
+    oy += 0.38
 implication(s, "在小样本力学时序上，物理先验（Physics-Huber）与精简力形态特征（GBR-力58）互补效果最优。")
 
 # ============================================================================= S9 消融 E2 + E3
@@ -732,18 +740,18 @@ e2_rows = [[str(r["subset"]), str(int(r["n_features"])), f"{float(r['MAE_mean'])
 add_table(s, ML, 1.98, 5.76, ["输入特征组", "维度", "MAE", "R²"], e2_rows,
           [2.45, 0.72, 1.0, 0.95], font_size=12.0, row_h=0.45, header_h=0.42, highlight_rows=(1,), warn_rows=(5,))
 e2_notes = [
-    ("仅 58 维力特征优于 96 维全特征：", "小样本下剔除冗余可降低方差"),
+    ("58 维纯力优于 96 维：", "小样本下剔除冗余可降方差"),
     ("仅工况上下文 R² 为负：", "摩擦系数主信息藏于波形形态"),
-    ("直接支撑 v3.0 升级：", "将 GBR-Huber(力58维) 纳入主集成核心"),
+    ("直接支撑 v3.0 升级：", "将 GBR-Huber(力58维) 纳入主集成"),
 ]
-oy = 4.82
+oy = 4.84
 for head, rest in e2_notes:
-    rect(s, ML + 0.04, oy + 0.075, 0.075, 0.075, fill=TEAL, shape_kind=MSO_SHAPE.OVAL)
-    paras(s, ML + 0.22, oy - 0.02, 5.52, 0.44, [dict(size=10.6, color=BODY, line_spacing=1.12, runs=[
+    rect(s, ML + 0.04, oy + 0.08, 0.075, 0.075, fill=TEAL, shape_kind=MSO_SHAPE.OVAL)
+    paras(s, ML + 0.22, oy - 0.02, 5.52, 0.38, [dict(size=10.2, color=BODY, line_spacing=1.12, runs=[
         (head, dict(bold=True, color=INK)), (rest, dict())])])
-    oy += 0.43
+    oy += 0.44
 
-label_line(s, 6.86, 1.56, 5.7, "E3 注意力定位消融（固定物理读数公式 μ = Σ αₜ·(Fₜ − b) / N）", color=AMBER)
+label_line(s, 6.86, 1.56, 5.75, "E3 注意力消融（固定公式 μ = Σ αₜ(Fₜ−b)/N）", color=AMBER)
 att = [
     ("均匀注意力", float(ATT_UNIF["R2"]), float(ATT_UNIF["MAE"]), RGBColor(0x9C, 0xB3, 0xC6), "整段平均 · 等价基线"),
     ("PGAP-Net v3", float(ATT_LEARN["R2"]), float(ATT_LEARN["MAE"]), TEAL, "温度缩放 · 联合损失"),
@@ -754,26 +762,26 @@ for name, r2, mae, col, note in att:
     is_main = "PGAP" in name
     rect(s, 6.86, ay, 5.75, 0.80, fill=ICE2 if is_main else WHITE, line=CYAN if is_main else HAIR,
          radius=0.10, line_w=1.1 if is_main else 0.75)
-    tb(s, 7.04, ay + 0.11, 2.05, 0.28, name, size=12.0, bold=True, color=INK, line_spacing=1.0)
-    tb(s, 7.04, ay + 0.43, 2.05, 0.24, note, size=9.2, color=MUTED, line_spacing=1.0)
-    track_x, track_w = 9.18, 1.80
+    tb(s, 7.04, ay + 0.11, 2.00, 0.28, name, size=11.6, bold=True, color=INK, line_spacing=1.0)
+    tb(s, 7.04, ay + 0.43, 2.00, 0.24, note, size=9.2, color=MUTED, line_spacing=1.0)
+    track_x, track_w = 9.08, 1.54
     rect(s, track_x, ay + 0.32, track_w, 0.16, fill=RGBColor(0xE6, 0xEE, 0xF5), radius=0.08)
     rect(s, track_x, ay + 0.32, max(0.06, track_w * r2 / float(ATT_ORACLE["R2"])), 0.16, fill=col, radius=0.08)
-    tb(s, 11.04, ay + 0.10, 1.38, 0.42, f"{r2:.3f}", size=20.5, bold=True, color=col, font=NUM,
+    tb(s, 10.68, ay + 0.09, 1.76, 0.40, f"{r2:.3f}", size=20.0, bold=True, color=col, font=NUM,
        align=PP_ALIGN.RIGHT, anchor=MSO_ANCHOR.MIDDLE, line_spacing=1.0)
-    tb(s, 11.04, ay + 0.52, 1.38, 0.20, f"R² ｜ MAE {mae:.4f}", size=8.4, color=MUTED, align=PP_ALIGN.RIGHT, line_spacing=1.0)
+    tb(s, 10.68, ay + 0.50, 1.76, 0.22, f"R² · MAE {mae:.4f}", size=8.4, color=MUTED, align=PP_ALIGN.RIGHT, line_spacing=1.0)
     ay += 0.92
-rect(s, 6.86, 4.86, 5.75, 1.46, fill=WHITE, line=HAIR, radius=0.11)
-tb(s, 7.06, 4.98, 5.3, 0.24, "核心洞察：选对「看哪一段」比堆参数更关键", size=11.0, bold=True, color=AMBER, line_spacing=1.0)
-paras(s, 7.06, 5.28, 5.34, 0.94, [
-    dict(size=10.0, color=BODY, line_spacing=1.22, space_after=4, runs=[
-        ("v3 联合损失使学习注意力 R² 跃升至 ", dict()),
+rect(s, 6.86, 4.84, 5.75, 1.42, fill=WHITE, line=HAIR, radius=0.11)
+tb(s, 7.06, 4.96, 5.3, 0.26, "核心洞察：选对「看哪一段」比堆参数更关键", size=10.6, bold=True, color=AMBER, line_spacing=1.0)
+paras(s, 7.06, 5.28, 5.34, 0.88, [
+    dict(size=9.6, color=BODY, line_spacing=1.22, space_after=4, runs=[
+        ("v3 联合损失使学习注意力 R² 升至 ", dict()),
         (f"{float(ATT_LEARN['R2']):.3f}", dict(bold=True, color=TEAL)),
         ("（MAE ", dict()), (f"{float(ATT_LEARN['MAE']):.4f}", dict(bold=True, color=INK)),
         ("），距 Oracle 仅 0.198。", dict())]),
-    dict(size=10.0, color=BODY, line_spacing=1.22, runs=[
-        ("稳态 IoU 均值 ", dict()), (f"{ATT_IOU:.3f}", dict(bold=True, color=AMBER)),
-        (f"、质量占比 {ATT_MASS*100:.1f}%，稳态定位仍是突破上限的关键。", dict())]),
+    dict(size=9.6, color=BODY, line_spacing=1.22, runs=[
+        ("稳态 IoU ", dict()), (f"{ATT_IOU:.3f}", dict(bold=True, color=AMBER)),
+        (f"、质量占比 {ATT_MASS*100:.1f}%，仍是突破上限关键。", dict())]),
 ])
 implication(s, "E2 证明「删冗余力特征」有效，E3 量化「稳态定位」价值，两者共同奠定 v3.0 算法升级依据。", accent=AMBER)
 
@@ -881,11 +889,11 @@ for hx, hw, ht in heads:
     tb(s, hx, 1.56, hw, 0.26, ht, size=10.4, bold=True, color=MUTED if "传统" in ht else TEAL,
        align=PP_ALIGN.CENTER if ht == "对应模块" else PP_ALIGN.LEFT, line_spacing=1.0)
 rows12 = [
-    ("单次读数", "切命令行跑脚本，手动查基线与平台", "导入 CSV 即输出集成 μ、4 分量对照与 Mondrian 90% 区间", "实时测控"),
-    ("质量判断", "凭肉眼浏览曲线，难量化测量风险", f"LR+GBDT 校准质量门（AUC {float(Q_ENS['ROC_AUC_mean']):.3f}）+ 分级诊断建议", "质量门"),
-    ("过程确认", "脱离物理过程，启停与尖峰难复盘", "17 帧 Cycles 金属滑块 60 fps 3D 舞台 + 三模态示波联动", "3D 舞台"),
-    ("批量排雷", "逐个文件抄录 μ 与质量标签并拼表", "最多 30 条 CSV 并行筛查 + 风险-摩擦雷达图一键定位", "批量筛查"),
-    ("结果归档", "手工截图或分散保存，缺乏统一格式", "单次导出 JSON 报告与运动学 CSV；批量导出汇总表", "结果导出"),
+    ("单次读数", "切命令行跑脚本，手动查基线与平台", "导入 CSV 即出集成 μ、4 分量与 90% 共形区间", "实时测控"),
+    ("质量判断", "凭肉眼浏览曲线，难量化测量风险", f"LR+GBDT 校准质量门（AUC {float(Q_ENS['ROC_AUC_mean']):.3f}）+ 分级诊断", "质量门"),
+    ("过程确认", "脱离物理过程，启停与尖峰难复盘", "17 帧 Cycles 60 fps 3D 舞台 + 三模态示波", "3D 舞台"),
+    ("批量排雷", "逐个文件抄录 μ 与质量标签并拼表", "30 条 CSV 并行筛查 + 风险-摩擦雷达定位", "批量筛查"),
+    ("结果归档", "手工截图或分散保存，缺乏统一格式", "导出 JSON 报告、运动学 CSV 与批量汇总表", "结果导出"),
 ]
 ry = 1.94
 for stage, old, new, tag in rows12:
@@ -910,7 +918,7 @@ add_bg(s, "bg_dark_b.jpg")
 header(s, "12  核心结论", "物理先验铸就高精度，共形校准与桌面工程完成闭环", 13, dark=True, title_size=25.5)
 concl = [
     ("01", "回归精度跃升", f"{BEST_MAE:.4f}",
-     f"0.4 PH + 0.6 GBR-力58 集成 MAE ±{BEST_MAE_STD:.4f}、R² {BEST_R2:.3f}；PGAP-Net v3（{float(PGAP_ROW['MAE_mean']):.4f}）首超随机森林。",
+     f"0.4 PH + 0.6 GBR-力58 MAE ±{BEST_MAE_STD:.4f} (R² {BEST_R2:.3f})，\nPGAP-Net v3（{float(PGAP_ROW['MAE_mean']):.4f}）首超 RF。",
      CYAN_LIGHT),
     ("02", "校准质量评估", f"{float(Q_ENS['ROC_AUC_mean']):.3f}",
      f"LR+GBDT 校准集成 Acc {float(Q_ENS['Accuracy_mean'])*100:.1f}%；LR 正类 F1 {float(Q_LR['F1_pos_mean']):.3f}；显著优于无监督基线 {float(Q_IF['ROC_AUC_mean']):.3f}。",
@@ -999,28 +1007,26 @@ for title, desc, col in deliverables:
     tb(s, ML + 1.66, dy, 4.52, 0.36, desc, size=10.2, color=BODY, line_spacing=1.12)
     dy += 0.49
 
-rect(s, ML, 4.56, 6.18, 1.72, fill=WHITE, line=HAIR, radius=0.11)
-tb(s, ML + 0.18, 4.66, 5.8, 0.24, "核心参考文献与开源协议（编号与报告一致）", size=10.2, bold=True, color=INDIGO, line_spacing=1.0)
+rect(s, ML, 4.50, 6.18, 1.78, fill=WHITE, line=HAIR, radius=0.11)
+tb(s, ML + 0.18, 4.62, 5.8, 0.24, "核心参考文献与开源协议（编号与报告一致）", size=10.0, bold=True, color=INDIGO, line_spacing=1.0)
 refs = [
-    "[1] Vovk V. et al. Algorithmic Learning in a Random World (Conformal Prediction).",
-    "[2] Lundberg S. M. & Lee S. I. A Unified Approach to Interpreting Model Predictions.",
-    "[3] Riverbank Computing. PyQt5; Blender Foundation. Blender 5.3 Manual.",
-    "[4] Poly Haven (studio_kontrast_04) & ambientCG (Ice003/Metal011), CC0.",
+    "[1] Vovk V. et al. Algorithmic Learning in a Random World.",
+    "[2] Lundberg S. M. & Lee S. I. Interpreting Model Predictions.",
+    "[3] Riverbank PyQt5; Blender Foundation Blender 5.3 Manual.",
+    "[4] Poly Haven studio_kontrast_04 & ambientCG Ice003/Metal011.",
 ]
-ry = 4.96
+ry = 4.94
 for rf in refs:
-    tb(s, ML + 0.18, ry, 5.84, 0.30, rf, size=8.9, color=BODY, line_spacing=1.10)
-    ry += 0.31
+    tb(s, ML + 0.18, ry, 5.84, 0.28, rf, size=8.4, color=BODY, line_spacing=1.06)
+    ry += 0.32
 
 tx = 7.18
-rect(s, tx, 1.56, 5.43, 4.02, fill=RGBColor(0x07, 0x10, 0x20), line=RGBColor(0x27, 0x41, 0x61), radius=0.12, line_w=0.9)
+rect(s, tx, 1.56, 5.43, 4.10, fill=RGBColor(0x07, 0x10, 0x20), line=RGBColor(0x27, 0x41, 0x61), radius=0.12, line_w=0.9)
 for i, c in enumerate((ROSE, AMBER, EMERALD)):
-    rect(s, tx + 0.20 + i * 0.20, 1.73, 0.10, 0.10, fill=c, shape_kind=MSO_SHAPE.OVAL)
-tb(s, tx + 0.86, 1.66, 4.2, 0.22, "一键复现与运行命令", size=9.6, color=D_MUTED, line_spacing=1.0)
+    rect(s, tx + 0.20 + i * 0.20, 1.72, 0.10, 0.10, fill=c, shape_kind=MSO_SHAPE.OVAL)
+tb(s, tx + 0.86, 1.65, 4.2, 0.22, "一键复现与运行命令", size=9.6, color=D_MUTED, line_spacing=1.0)
 code_lines = [
-    ("cd 02_代码", False),
-    ("pip install -r requirements-app.txt", False),
-    ("", False),
+    ("cd 02_代码 && pip install -r requirements-app.txt", False),
     ("# 全流程训练、导出与报告生成", True),
     ("python src/data_build.py", False),
     ("python src/models_classic.py", False),
@@ -1028,27 +1034,22 @@ code_lines = [
     ("python src/export_pgap_onnx.py", False),
     ("python src/make_figures.py", False),
     ("python src/build_report_latex.py", False),
-    ("python src/build_ppt.py", False),
-    ("python src/build_video.py", False),
-    ("", False),
+    ("python src/build_ppt.py && python src/build_video.py", False),
     ("# 启动桌面端或构建安装包", True),
     ("python src/desktop_app.py", False),
     ("python packaging/build_exe.py", False),
 ]
 items = []
 for cl, is_c in code_lines:
-    if cl == "":
-        items.append(dict(size=4.0, line_spacing=1.0, runs=[(" ", dict())]))
-    else:
-        items.append(dict(size=10.6, line_spacing=1.16, runs=[
-            (cl, dict(font=MONO, color=RGBColor(0x66, 0xBA, 0xDA) if is_c else RGBColor(0xD9, 0xEA, 0xF7)))]))
-paras(s, tx + 0.24, 2.00, 4.98, 3.05, items)
-hline(s, tx + 0.24, 5.06, 4.94, color=RGBColor(0x28, 0x44, 0x62), width=0.6)
-tb(s, tx + 0.24, 5.18, 4.94, 0.26, "✓  pytest 19/19 通过 · ruff 0 错误 · ONNX 离线一致",
-   size=9.6, bold=True, color=EMERALD_LIGHT, line_spacing=1.0)
-tb(s, tx, 5.74, 5.43, 0.50,
-   "环境：Python 3.12 · PyQt5 5.15 · ONNX Runtime 1.20 · Blender 5.3.1\n随机种子：42 / 2025 / 2026 ｜ 安装包支持 D 盘静默安装与一键卸载",
-   size=9.5, color=MUTED, line_spacing=1.26)
+    items.append(dict(size=9.5, line_spacing=1.18, space_after=1.5, runs=[
+        (cl, dict(font=MONO, color=RGBColor(0x66, 0xBA, 0xDA) if is_c else RGBColor(0xD9, 0xEA, 0xF7)))]))
+paras(s, tx + 0.24, 1.98, 4.98, 3.12, items)
+hline(s, tx + 0.24, 5.16, 4.94, color=RGBColor(0x28, 0x44, 0x62), width=0.6)
+tb(s, tx + 0.24, 5.26, 4.94, 0.28, "✓  pytest 19/19 通过 · ruff 0 错误 · ONNX 离线一致",
+   size=9.4, bold=True, color=EMERALD_LIGHT, line_spacing=1.0)
+tb(s, tx, 5.76, 5.43, 0.52,
+   "Python 3.12 · PyQt5 · ONNX Runtime · Blender 5.3.1\n随机种子 42 / 2025 / 2026 ｜ 支持 D 盘静默安装",
+   size=9.2, color=MUTED, line_spacing=1.24)
 implication(s, "所有核心数字均由脚本动态从 metrics/ 读取生成，彻底杜绝手工誊录与版本漂移。", accent=INDIGO)
 
 # ============================================================================= S16 结束页（深色，绝不署具体人名）

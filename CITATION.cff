@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you reference this course project, please cite it as below."
-title: "FrictionLab AI: Physics-Guided Friction Prediction, Mondrian Conformal Calibration and Aurora Telemetry Studio"
-abstract: "A physics-guided multi-task learning system and local PyQt5/ONNX desktop workbench (Aurora Telemetry Studio v3.0) that turns multi-channel force-sensor CSV recordings from ice-metal friction experiments into calibrated friction coefficient readings, Mondrian conformal intervals, quality verdicts, steady-state attention interpretations, and 60fps Blender Cycles 3D motion reconstruction."
+title: "FrictionLab AI: Physics-Guided Friction Prediction, PGAP-Net v3 Attention Pooling, and Mondrian Conformal Calibration"
+abstract: "A physics-guided multi-task learning framework and offline PyQt5/ONNX desktop client that transforms multi-channel force-sensor CSV recordings from ice-metal friction experiments into calibrated friction coefficient predictions, Mondrian conformal intervals, Platt-calibrated signal quality verdicts, steady-state attention interpretations, and physics-driven Blender Cycles 3D nominal motion reconstruction."
 type: software
 authors:
   - name: "FrictionLab AI Project Team"
@@ -12,6 +12,7 @@ repository-code: "https://github.com/Tangseng525/frictionlab-ai"
 keywords:
   - ice-metal friction
   - physics-informed machine learning
+  - attention pooling
   - conformal prediction
   - time series
   - signal quality assessment
