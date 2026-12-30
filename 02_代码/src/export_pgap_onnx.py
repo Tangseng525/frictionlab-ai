@@ -54,6 +54,8 @@ def main() -> None:
             "x_std": [float(v) for v in ck["x_std"]],
             "c_mean": [float(v) for v in ck["c_mean"]],
             "c_std": [float(v) for v in ck["c_std"]],
+            "cal_a": float(ck.get("cal_a", 1.0)),
+            "cal_b": float(ck.get("cal_b", 0.0)),
         }
         print("[saved]", out_path.name, round(out_path.stat().st_size / 1024, 1), "KB")
     (MODELS / "pgap_norm.json").write_text(json.dumps(norms, ensure_ascii=False, indent=1), encoding="utf-8")

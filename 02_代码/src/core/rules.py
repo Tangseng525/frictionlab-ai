@@ -11,25 +11,43 @@
 """
 from __future__ import annotations
 
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
+import json
 
 import numpy as np
 import pandas as pd
+
+from core.paths import MODELS
 
 # ----------------------------------------------------------------------------- 阈值（带来源与用途说明）
 RISK_LOW = 0.35   # < 35%：质量可用
 RISK_HIGH = 0.65  # >= 65%：高风险；其间为“建议复核”
 VERDICT_RULE_TEXT = "风险 <35% 可用 ｜ 35–65% 建议复核 ｜ ≥65% 高风险"
 VERDICT_RULE_SOURCE = (
-    "阈值来自 5 折分组 CV 下质量分类器（Logistic / RandomForest / PGAP 质量头）的 F1 与误报复核代价折中，"
-    "使高召回优先覆盖需复核样本；详见报告 §4.6 与 outputs/metrics/e5_quality_metrics.csv。"
+    "阈值来自 5 折分组 CV 下校准质量分类集成（LR+GBDT）的 F1 与误报复核代价折中，"
+    "详见报告 §4.6 与 outputs/metrics/e5_quality_summary.csv。"
 )
 
-# 最优集成模型在 5 折分组 CV 的 OOF 残差尺度（由 outputs/predictions/oof_best_regression.csv 计算得到）
-OOF_RMSE_ALL = 0.04273
-OOF_RMSE_USABLE = 0.03942   # 质量可用子集（162 条）
-OOF_RMSE_REVIEW = 0.05005   # 需复核子集（65 条）
+# 回退常量：优先从 outputs/models/conformal_cal.json 动态读取最新共形校准参数
+OOF_RMSE_ALL = 0.04248
+OOF_RMSE_USABLE = 0.03910
+OOF_RMSE_REVIEW = 0.04990
 OOF_N_ALL, OOF_N_USABLE, OOF_N_REVIEW = 227, 162, 65
+_CONF_CACHE: Optional[Dict] = None
+
+
+def _load_conformal() -> Optional[Dict]:
+    global _CONF_CACHE
+    if _CONF_CACHE is None:
+        p = MODELS / "conformal_cal.json"
+        if p.exists():
+            try:
+                _CONF_CACHE = json.loads(p.read_text(encoding="utf-8"))
+            except Exception:
+                _CONF_CACHE = {}
+        else:
+            _CONF_CACHE = {}
+    return _CONF_CACHE if _CONF_CACHE else None
 
 
 def verdict_of(q: float) -> Tuple[str, str]:
@@ -43,31 +61,52 @@ def verdict_of(q: float) -> Tuple[str, str]:
 
 
 def uncertainty_interval(res: Dict, qprob: Optional[float] = None) -> Dict:
-    """近似 90% 波动区间（启发式，非严格共形预测）。
-
-    sigma_hat^2 = RMSE_oof(q)^2 + 0.5 * Var(Physics-Huber, GBR-Huber, RandomForest)
-    其中 RMSE_oof(q) 在质量可用 / 需复核分组残差之间按风险概率线性插值。
-    """
+    """90% 预测区间：优先使用分组 Mondrian 共形预测（5 折 OOF 有限样本分位数校准）。"""
     mu = float(res["pred_ensemble"])
     q = float(res.get("quality_prob", 0.0)) if qprob is None else float(qprob)
-    t = float(np.clip((q - RISK_LOW) / max(RISK_HIGH - RISK_LOW, 1e-9), 0.0, 1.0))
-    base = OOF_RMSE_USABLE + (OOF_RMSE_REVIEW - OOF_RMSE_USABLE) * t
     comps = [res.get("pred_huber"), res.get("pred_gbr"), res.get("pred_rf")]
     comps = [float(x) for x in comps if x is not None and np.isfinite(x)]
     spread = float(np.std(comps, ddof=1)) if len(comps) > 1 else 0.0
+    cal = _load_conformal()
+    if cal and "usable" in cal and "review" in cal:
+        t = float(np.clip((q - RISK_LOW) / max(RISK_HIGH - RISK_LOW, 1e-9), 0.0, 1.0))
+        q_ok = float(cal["usable"]["q90"])
+        q_rev = float(cal["review"]["q90"])
+        half = q_ok + (q_rev - q_ok) * t
+        rmse_used = float(cal["usable"]["rmse"] + (cal["review"]["rmse"] - cal["usable"]["rmse"]) * t)
+        cov = float(cal["all"]["coverage"])
+        sigma = float(np.sqrt((half / 1.645) ** 2 + 0.15 * spread ** 2))
+        lo = max(0.0, mu - half)
+        hi = mu + half
+        return {
+            "level": 0.90,
+            "method": "Mondrian Conformal (OOF)",
+            "mu": mu,
+            "sigma": sigma,
+            "half_width": half,
+            "empirical_coverage": cov,
+            "lo": lo,
+            "hi": hi,
+            "component_std": spread,
+            "rmse_used": rmse_used,
+            "note": f"90% Mondrian 共形预测区间（5 折分组 OOF 实测覆盖率 {cov * 100:.1f}%，按质量分层校准）。",
+        }
+    t = float(np.clip((q - RISK_LOW) / max(RISK_HIGH - RISK_LOW, 1e-9), 0.0, 1.0))
+    base = OOF_RMSE_USABLE + (OOF_RMSE_REVIEW - OOF_RMSE_USABLE) * t
     sigma = float(np.sqrt(base ** 2 + 0.5 * spread ** 2))
-    z = 1.645
-    lo = max(0.0, mu - z * sigma)
-    hi = mu + z * sigma
+    half = 1.645 * sigma
     return {
         "level": 0.90,
+        "method": "Heuristic OOF-RMSE",
         "mu": mu,
         "sigma": sigma,
-        "lo": lo,
-        "hi": hi,
+        "half_width": half,
+        "empirical_coverage": None,
+        "lo": max(0.0, mu - half),
+        "hi": mu + half,
         "component_std": spread,
         "rmse_used": base,
-        "note": "近似 90% 波动区间：由分组 OOF 残差与分量模型分歧启发式合成，非严格共形预测。",
+        "note": "近似 90% 波动区间：由分组 OOF 残差与分量模型分歧启发式合成。",
     }
 
 

@@ -17,8 +17,8 @@ from io_utils import read_sensor_csv
 pytestmark = pytest.mark.regression
 
 EXPECTED = {
-    "000": {"ens": 0.062373, "huber": 0.066512, "gbr": 0.056165, "rf": 0.065688, "pgap": 0.047517, "q": 0.381420},
-    "020": {"ens": 0.085470, "huber": 0.078832, "gbr": 0.095428, "rf": 0.094081, "pgap": 0.095245, "q": 0.360486},
+    "000": {"ens": 0.063603, "huber": 0.066512, "gbr": 0.061664, "rf": 0.065688, "pgap": 0.063337, "q": 0.285802},
+    "020": {"ens": 0.083790, "huber": 0.078832, "gbr": 0.087096, "rf": 0.094081, "pgap": 0.100314, "q": 0.258388},
 }
 
 
@@ -37,6 +37,7 @@ def test_fixed_input_fixed_output(engine):
         assert abs(res["pred_rf"] - exp["rf"]) < 5e-4
         assert abs(res["pred_pgap"] - exp["pgap"]) < 5e-4
         assert abs(res["quality_prob"] - exp["q"]) < 5e-4
+        assert res["quality_prob"] < 0.35, f"{rid} 不应误报为需复核"
 
 
 def test_prediction_is_deterministic(engine):

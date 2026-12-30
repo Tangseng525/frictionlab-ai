@@ -1,7 +1,7 @@
 {
-  "best_reg_model": "集成(Physics-Huber 0.6 + GBR-Huber 0.4)",
-  "e1_best_mae": 0.028905098158563746,
-  "e1_best_r2": 0.6313410834013685,
+  "best_reg_model": "集成(Physics-Huber 0.4 + GBR-力58 0.6)",
+  "e1_best_mae": 0.028423783820245366,
+  "e1_best_r2": 0.6340780626787889,
   "b0_simple_mae": 0.05118436901240738,
   "b0_simple_r2": 0.014516804646273807,
   "best_quality_model": "LogisticRegression",

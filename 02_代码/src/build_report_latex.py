@@ -174,10 +174,11 @@ def build_tables(team: dict):
             ["RandomForest", "n\\_estimators=500, min\\_samples\\_leaf=2, max\\_features=sqrt", "表格强基线"],
             ["ExtraTrees", "n\\_estimators=500, min\\_samples\\_leaf=2, max\\_features=sqrt", "随机森林变体"],
             ["HistGradientBoosting", "max\\_iter=300, lr=0.05, max\\_depth=4, min\\_samples\\_leaf=5, l2=1.0", "直方图 GBDT"],
+            ["GBR-Huber(力58维)", "n\\_estimators=300, lr=0.03, max\\_depth=2, subsample=0.9, loss=huber", "仅力形态特征（主集成核心）"],
             ["GBR-Huber", "n\\_estimators=300, lr=0.03, max\\_depth=2, subsample=0.9, loss=huber", "全特征稳健提升树"],
             ["MLP", "QuantileTransformer + (64,32), $\\alpha=10^{-2}$, early\\_stopping", "表格神经网络"],
             ["Physics-Huber", "HuberRegressor($\\epsilon=1.35,\\ \\alpha=10^{-3}$)，输入 $f_{act,q10}/q25/q50$", "本文物理先验模型（4 参数）"],
-            ["集成模型", "0.6$\\times$Physics-Huber + 0.4$\\times$GBR-Huber", "本文最优模型"],
+            ["集成模型", "0.4$\\times$Physics-Huber + 0.6$\\times$GBR-Huber(力58维)", "本文最优模型（v3.0）"],
         ], size="\\footnotesize")
     T["TABLE_DEEPPARAMS"] = table(
         "深度时序模型结构与参数量", "tab:deepparams", "@{}p{2.0cm}p{9.9cm}c@{}",
@@ -185,39 +186,43 @@ def build_tables(team: dict):
             ["1D-CNN", "Conv1D(8$\\rightarrow$32,k=5)+BN+GELU $\\rightarrow$ ResBlock(32$\\rightarrow$64,k=5) $\\rightarrow$ ResBlock(64$\\rightarrow$128,k=3) $\\rightarrow$ 全局平均池化+上下文 $\\rightarrow$ MLP", "126,561"],
             ["BiGRU", "输入 (B,192,8) $\\rightarrow$ 双向 GRU(hidden=48) $\\rightarrow$ 时间平均池化+上下文 $\\rightarrow$ MLP", "23,809"],
             ["CNN-BiGRU", "Conv1D(8$\\rightarrow$32,k=5) $\\rightarrow$ ResBlock(32$\\rightarrow$64,k=5) $\\rightarrow$ 双向 GRU(64$\\rightarrow$48) $\\rightarrow$ 平均池化+上下文 $\\rightarrow$ MLP", "74,529"],
-            ["PGAP-Net", "共享编码器（Stem 32 + 3 个残差膨胀卷积 64，dilation 1/2/4）；稳态分割头 Conv1D(64$\\rightarrow$1)；物理读数层 $\\mu=\\sum\\alpha(F-b)/N$；质量多任务头", "89,634"],
+            ["PGAP-Net v3", "共享编码器（Stem 32 + 3 个残差膨胀卷积 64，dilation 1/2/4）；温度缩放 Softmax 注意力头；物理读数层 $\\mu=\\sum\\alpha(F-b)/N$；Platt 校准质量多任务头", "89,635"],
         ], size="\\footnotesize")
     T["TABLE_PGAPPARAMS"] = table(
         "PGAP-Net 关键模块与训练参数", "tab:pgapparams", "@{}p{2.7cm}p{6.8cm}p{3.8cm}@{}",
         ["参数 / 模块", "设置", "说明"], [
             ["输入序列", "8 通道 $\\times$ 192 点；上下文 13 维", "整记录时间归一化重采样"],
             ["编码器", "Residual Dilated Conv1D $\\times$3（64 通道，dilation 1/2/4）", "感受野覆盖数十个时间步"],
-            ["分割 / 注意力", "Conv1D(64$\\rightarrow$1)，sigmoid 后归一化；弱监督 BCE + Dice", "以 v5 稳态区间作为辅助标签"],
+            ["分割 / 注意力", "Conv1D(64$\\rightarrow$1)/$\\tau$（$\\tau\\in[0.5,3]$）$\\rightarrow$ Softmax；弱监督 BCE+Dice+熵正则", "联合 $L_{\\text{reg}}$ 反向聚焦稳态区间"],
             ["物理读数", "$\\mu=\\sum_t\\alpha_t\\cdot((F_t-b)/N)$", "无自由回归参数"],
-            ["质量头", "Linear(77$\\rightarrow$64) $\\rightarrow$ GELU $\\rightarrow$ Dropout(0.2) $\\rightarrow$ Linear(64$\\rightarrow$1)", "与主任务共享编码器"],
-            ["优化器 / 学习率", "AdamW，lr=$1.5\\times10^{-3}$，weight decay=$1\\times10^{-4}$，cosine 退火", "稳定训练"],
-            ["Batch / Epoch / 早停", "batch=32，最多 120 epoch，patience=20（监控内层验证 MAE）", "小样本友好"],
+            ["质量头", "Linear(77$\\rightarrow$64) $\\rightarrow$ GELU $\\rightarrow$ Dropout(0.2) $\\rightarrow$ Linear(64$\\rightarrow$1)", "折内 Platt 概率校准"],
+            ["优化器 / 学习率", "AdamW，lr=$1.2\\times10^{-3}$，weight decay=$2\\times10^{-4}$，cosine 退火", "稳定训练"],
+            ["Batch / Epoch / 早停", "batch=32，最多 130 epoch，patience=22（监控内层验证 MAE）", "小样本友好"],
             ["随机种子 / 设备", "42（外层 5 折）；PyTorch 2.14.1，CUDA 优先、CPU 回退", "可复现"],
         ], size="\\footnotesize")
     T["TABLE_TRAINCONFIG"] = table(
         "主要模型的输入输出、激活、损失、优化器与正则化配置", "tab:trainconfig",
-        "@{}p{1.9cm}p{1.75cm}p{2.25cm}p{2.75cm}p{3.05cm}p{2.15cm}@{}",
+        "@{}p{2.25cm}p{1.85cm}p{2.15cm}p{2.3cm}p{2.55cm}p{2.6cm}@{}",
         ["模型", "输入 $\\rightarrow$ 输出", "激活 / 损失", "优化器 / 学习率", "Batch · Epoch · 早停", "正则化 / 其他"], [
             ["Physics-Huber", "3 维（活跃段 q10/q25/q50）$\\rightarrow \\mu$", "线性 / Huber($\\epsilon=1.35$)",
-             "L-BFGS（拟牛顿，自适应步长）", "全量 batch · max\\_iter=500 · 凸问题无需早停", "$L_2$ $\\alpha=10^{-3}$"],
-            ["GBR-Huber", "96 维 $\\rightarrow \\mu$", "树模型（无激活）/ Huber",
-             "梯度提升 · lr=0.03 · subsample=0.9", "全量 batch · 300 棵树 · 固定轮数", "max\\_depth=2 · subsample=0.9"],
+             "L-BFGS（拟牛顿）", "全量 · max\\_iter=500 · 凸问题", "$L_2$ $\\alpha=10^{-3}$"],
+            ["GBR-Huber (力58维)", "58 维力形态 $\\rightarrow \\mu$", "树模型 / Huber",
+             "梯度提升 · lr=0.03", "300 棵树 · 固定轮数", "max\\_depth=2 · subsample=0.9"],
+            ["GradBoost", "96 维 $\\rightarrow$ 质量概率", "树模型 / Log-loss",
+             "梯度提升 · lr=0.05", "180 棵树 · 固定轮数", "max\\_depth=2 · subsample=0.85"],
             ["RF / ExtraTrees", "96 维 $\\rightarrow \\mu$ 或质量概率", "树模型 / MSE 或 Gini",
-             "Bagging（无梯度优化）", "bootstrap · 500 棵树 · 无早停", "min\\_samples\\_leaf=2 · max\\_features=sqrt · 类别平衡权重"],
-            ["LogisticRegression", "96 维 $\\rightarrow$ 质量概率", "Sigmoid / 交叉熵",
-             "L-BFGS · C=1.0", "全量 batch · max\\_iter=2000", "$L_2$ · class\\_weight=balanced"],
-            ["1D-CNN / CNN-BiGRU", "8$\\times$192 + 13 $\\rightarrow \\mu$", "GELU / SmoothL1($\\beta=0.05$)",
-             "AdamW · lr=$10^{-3}$ · wd=$10^{-4}$ · cosine", "batch=32 · 最多 110 epoch · patience=18", "Dropout 0.1--0.2 · BatchNorm · 轻量数据增强"],
-            ["PGAP-Net", "8$\\times$192 + 13 $\\rightarrow \\mu,\\ \\alpha_{1:192},\\ q$", "GELU + Sigmoid / BCE(加权) + 0.5 Dice + 0.2 BCE$_q$",
-             "AdamW · lr=$1.5\\times10^{-3}$ · wd=$10^{-4}$ · cosine · 梯度裁剪 1.0", "batch=32 · 最多 120 epoch · patience=20", "Dropout 0.1/0.2 · GroupNorm · 噪声/通道丢弃增强"],
-            ["集成模型", "Physics-Huber + GBR-Huber $\\rightarrow \\mu$", "无 / 继承分量模型",
-             "加权平均 $0.6/0.4$", "无额外训练", "权重固定，避免在测试集上调参"],
-        ], size="\\scriptsize")
+             "Bagging（并行树）", "500 棵树 · 无早停", "leaf=2 · max\\_features=sqrt"],
+            ["LogReg", "96 维 $\\rightarrow$ 质量概率", "Sigmoid / 交叉熵",
+             "L-BFGS · $C=0.1$", "全量 · max\\_iter=2000", "$L_2$ · class\\_weight= balanced"],
+            ["LR+GBDT 校准集成", "96 维 $\\rightarrow$ 质量概率", "等权融合 + 折内 Platt",
+             "继承 LR 与 GBDT", "无额外训练", "显著提升 AUC 与 Brier"],
+            ["1D-CNN / CNN-BiGRU", "8$\\times$192 + 13 $\\rightarrow \\mu$", "GELU / SmoothL1",
+             "AdamW · lr=$10^{-3}$ · cosine", "bs=32 · 110 ep · pat=18", "Dropout 0.1--0.2 · BN"],
+            ["PGAP-Net v3", "8$\\times$192 + 13 $\\rightarrow \\mu, \\alpha, q$", "GELU+Softmax / 联合损失",
+             "AdamW · lr=$1.2\\times10^{-3}$", "bs=32 · 130 ep · pat=22", "$20L_{\\text{reg}}+0.8\\text{BCE}+0.5\\text{Dice}$ \\newline $+0.2L_q+0.02L_{\\text{ent}}$"],
+            ["主集成模型", "PH + GBR-力58 $\\rightarrow \\mu$", "无 / 继承分量模型",
+             "固定权重 $0.4/0.6$", "无额外训练", "防止测试集过拟合"],
+        ], size="\\scriptsize", wide=True)
     T["TABLE_EXPERIMENTS"] = table(
         "E1--E6 实验矩阵", "tab:experiments", "@{}cp{2.6cm}p{7.6cm}p{3.0cm}@{}",
         ["编号", "实验组", "对比内容", "目的"], [
@@ -294,6 +299,46 @@ def build_tables(team: dict):
             ["4", "质量标签升级为多标签缺陷分类 + 仪器不确定度融合；引入共形预测/集成不确定度并主动学习挑选下一次实验点", "提高质量门可靠性，降低实验成本"],
             ["5", "将轻量特征模型与 PGAP-Net 蒸馏为边缘模型，接入 ESP32/滑台装置实现在线实时读数与质量预警", "从离线研究走向装置端应用"],
         ], size="\\footnotesize")
+    # 摘要 / 封面 / 章节关键动态占位符（杜绝硬编码 v2.x 旧数字）
+    T["COVER_MAE"] = f"{summ['e1_best_mae']:.4f}"
+    T["COVER_R2"] = f"{summ['e1_best_r2']:.3f}"
+    T["BEST_MAE"] = f"{summ['e1_best_mae']:.4f}"
+    T["BEST_MAE_STD"] = f"{summ['e1_best_mae_std']:.4f}"
+    T["BEST_R2"] = f"{summ['e1_best_r2']:.3f}"
+    T["BEST_R2_STD"] = f"{summ['e1_best_r2_std']:.3f}"
+    eq_map = {int(r["quality_label"]): r for _, r in by_q.iterrows()}
+    T["OK_MAE"] = f"{float(eq_map.get(0, {}).get('MAE', 0.0274)):.4f}"
+    T["OK_R2"] = f"{float(eq_map.get(0, {}).get('R2', 0.703)):.3f}"
+    dm_map = {x["model"]: x for x in (summ.get("deep_models") or [])}
+    T["PGAP_MAE"] = f"{float(dm_map.get('PGAP-Net', {}).get('MAE_mean', 0.0309)):.4f}"
+    T["PGAP_R2"] = f"{float(dm_map.get('PGAP-Net', {}).get('R2_mean', 0.489)):.3f}"
+    q_top_map = {x["model"]: x for x in (summ.get("e5_quality_top") or [])}
+    T["Q_ENS_AUC"] = f"{float(q_top_map.get('LR+GBDT校准集成', {}).get('ROC_AUC_mean', 0.774)):.3f}"
+    T["Q_ENS_ACC"] = f"{float(q_top_map.get('LR+GBDT校准集成', {}).get('Accuracy_mean', 0.767)):.3f}"
+    T["IOU_MEAN"] = f"{float(iou['iou'].mean()):.3f}"
+    T["IOU_STD"] = f"{float(iou['iou'].std()):.3f}"
+
+    # 4.2/4.9 关键动态占位符（图 10 实际样本、Mondrian 共形覆盖率）
+    conformal_p = ROOT / "outputs" / "models" / "conformal_cal.json"
+    cf = json.load(open(conformal_p, encoding="utf-8")) if conformal_p.exists() else {}
+    cf_all = cf.get("all") or {}
+    cf_ok = cf.get("usable") or {}
+    cf_rv = cf.get("review") or {}
+    T["CONF_COV_ALL"] = f"{float(cf_all.get('coverage', 0.907)) * 100:.1f}"
+    T["CONF_Q90_ALL"] = f"{float(cf_all.get('q90', 0.0696)):.4f}"
+    T["CONF_COV_OK"] = f"{float(cf_ok.get('coverage', 0.907)) * 100:.1f}"
+    T["CONF_Q90_OK"] = f"{float(cf_ok.get('q90', 0.0661)):.4f}"
+    T["CONF_COV_RV"] = f"{float(cf_rv.get('coverage', 0.923)) * 100:.1f}"
+    T["CONF_Q90_RV"] = f"{float(cf_rv.get('q90', 0.0753)):.4f}"
+
+    dur_map = ds.set_index("id")["duration_s"].astype(float)
+    iou_s = iou.copy()
+    iou_s["id"] = iou_s["id"].astype(str)
+    iou_s = iou_s.set_index("id")
+    iou_s = iou_s[dur_map.reindex(iou_s.index).values < 120].sort_values("iou", ascending=False)
+    picks = [iou_s.index[0], iou_s.index[len(iou_s) // 3], iou_s.index[2 * len(iou_s) // 3], iou_s.index[-4]]
+    T["FIG10_PICKS_TEXT"] = "、".join([f"样本 {pid}（IoU={float(iou_s.loc[pid, 'iou']):.2f}）" for pid in picks])
+
     T["TABLE_CODEFILES"] = table(
         "代码与数据文件清单（位于 02\\_代码/）", "tab:codefiles", "@{}p{5.5cm}p{9.5cm}@{}",
         ["路径", "功能说明"], [
@@ -307,10 +352,10 @@ def build_tables(team: dict):
             [code("src/make_figures.py"), "出版级报告/PPT 图表重绘脚本"],
             [code("src/inference.py"), "模型集成与 PGAP-Net 5 折推理封装"],
             [code("src/motion3d.py"), "基于 CSV 的名义位移/微动重建（Plotly 三维场景与运动学摘要）"],
-            [code("src/desktop_theme.py"), "桌面版液态玻璃视觉系统与自绘组件（玻璃卡片、波浪图、环形图、直方图、水平条）"],
-            [code("src/desktop_app.py"), "FrictionLab AI 本地桌面工作台（PyQt5；智能读数/批量分析/数据总览/模型说明；QThread 后台加载与推理、快捷键）"],
-            [code("src/motion3d_pane.py"), "CSV 实时 3D 运动视口：Cycles 背景板/透明滑块/倒影 + 固定机位直线稳定滑行、实时阴影、辉光与冰尘"],
-            [code("src/blender_scene.py, prepare_blender_motion.py"), "Blender 5.3 场景脚本：视口素材（--mode viewport）与参考影片（Cycles OptiX，150 帧 720p）"],
+            [code("src/desktop_theme.py"), "Aurora Telemetry Studio v3.0 极光精密仪器视觉系统与自绘组件（共形游标尺、三模态示波器、风险雷达等）"],
+            [code("src/desktop_app.py"), "FrictionLab AI v3.0 本地桌面工作台（PyQt5；实时测控/批量筛查/冰面图谱/模型引擎；QThread 后台推理与快捷键）"],
+            [code("src/motion3d_pane.py"), "CSV 实时 3D 运动视口：17 帧 Cycles 多视角金属滑块精灵图集、冰面折射倒影、光束与冰晶粒子（60 fps）"],
+            [code("src/blender_scene.py, make_viewport_assets.py"), "Blender 5.3.1 建模渲染脚本：17 帧多视角视口素材、1080p 海报与 150 帧 720p 参考影片（Cycles OptiX）"],
             [code("src/make_viewport_assets.py, make_ppt_assets.py"), "视口素材后期（辉光/裁切/倒影/元数据）与 PPT 背景、截图、E1/E5/E6 定制图表"],
             [code("src/core/, tests/, packaging/"), "共享规则与路径（core）、18 项 pytest（tests）、PyInstaller 打包与版本信息（packaging）"],
             [code("src/legacy/streamlit_app.py"), "归档的旧版 Streamlit 网页演示（诊断规则委托 core.rules）"],
@@ -377,8 +422,8 @@ def build(personal: bool = False):
     if personal:
         work = HW / "07_临时文件" / "latex_personal"
         if work.exists():
-            shutil.rmtree(work)
-        work.mkdir(parents=True)
+            shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True, exist_ok=True)
         copy_figs(work / "figures")
         out_pdf = SUBMIT / f"01_大作业报告_{team['file_names']}.pdf"
     else:

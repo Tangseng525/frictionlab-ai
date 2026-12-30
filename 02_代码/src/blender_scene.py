@@ -1,13 +1,19 @@
 # -*- coding: utf-8 -*-
-"""Blender 5.x 场景脚本：金属滑块在冰面滑动的 3D 影片（Cycles GPU / OptiX）。
+"""Blender 5.3.1 精密实验装置 3D 场景与多视角精灵序列渲染（Cycles OptiX GPU）。
+
+建模升级（v3.0）：
+- CNC 精密冰槽冷台：阳极氧化钛灰底座、双侧散热鳍片、导冷紫铜基板、双不锈钢精密直线导轨与端块、发光毫米标尺；
+- 高透光冰块：ambientCG Ice003 PBR + 次表面散射 + 薄水膜清漆高光 + 自然冰晶碎屑；
+- 精密金属滑块总成：304 拉丝不锈钢倒角主体、双抛光接触滑靴、滚花黄铜配重砝码柱、沉孔内六角螺栓、
+  热电偶微探头座、前端 YSC 拉力耦合头与不锈钢牵引环、嵌入式极光青状态灯条；
+- 多视角精灵序列（--mode viewport）：沿轨道等距 17 个位置分别渲染透明滑块（真实 3D 透视 + 金属高光流转）
+  与精确牵引挂钩屏幕坐标，彻底告别单张贴图硬平移。
 
 用法示例：
-  blender -b --factory-startup -P src/blender_scene.py -- --mode preview --frame 70 --out 07_临时文件/bl_preview.png
-  blender -b --factory-startup -P src/blender_scene.py -- --mode anim --frames-dir 07_临时文件/bl_frames --samples 64
   blender -b --factory-startup -P src/blender_scene.py -- --mode save --blend assets/blender/frictionlab_ice_slide.blend
-
-运动学来自 `prepare_blender_motion.py` 输出的 `outputs/blender/motion_020.json`（由样例 020 的
-力/加速度/角速度重建的名义位移与微动），仅用于直观展示牵引过程，不替代真实位移计量。
+  blender -b --factory-startup -P src/blender_scene.py -- --mode preview --frame 85 --res 1920x1080 --samples 96 --out assets/blender/poster.jpg
+  blender -b --factory-startup -P src/blender_scene.py -- --mode viewport --res 2000x900 --samples 96 --sprites 17
+  blender -b --factory-startup -P src/blender_scene.py -- --mode anim --res 1280x720 --samples 48 --frames-dir 07_临时文件/_tmp/bl_frames
 """
 from __future__ import annotations
 
@@ -16,7 +22,7 @@ import math
 import random
 import sys
 import time
-from math import radians, sin, cos, pi
+from math import pi, radians, sin
 from pathlib import Path
 
 import bpy
@@ -32,12 +38,21 @@ METALDIR = PBR / "metal"
 HDRI_PATH = ROOT / "assets" / "hdri" / "studio_kontrast_04_4k.hdr"
 
 
-# ----------------------------------------------------------------------------- 参数
 def parse_args():
     argv = sys.argv
     argv = argv[argv.index("--") + 1:] if "--" in argv else []
-    opt = {"mode": "preview", "frame": 70, "out": "", "frames_dir": "", "samples": 64,
-           "res": "1280x720", "blend": "", "motion": str(DEFAULT_MOTION), "out_dir": ""}
+    opt = {
+        "mode": "preview",
+        "frame": 85,
+        "out": "",
+        "frames_dir": "",
+        "samples": 64,
+        "res": "1280x720",
+        "blend": "",
+        "motion": str(DEFAULT_MOTION),
+        "out_dir": "",
+        "sprites": 17,
+    }
     i = 0
     while i < len(argv):
         k = argv[i].lstrip("-").replace("-", "_")
@@ -57,12 +72,11 @@ FPS = int(MOTION.get("fps", 30))
 PROG = MOTION["progress"]
 LIFT = MOTION["lift"]
 LATERAL = MOTION["lateral"]
-FORCE = MOTION["force_norm01"]
 VEL = MOTION["velocity"]
 RES_X, RES_Y = [int(v) for v in OPT["res"].split("x")]
 
 
-# ----------------------------------------------------------------------------- 工具
+# ----------------------------------------------------------------------------- 材质工具
 def pick_output(node, *names):
     for n in names:
         if n in node.outputs:
@@ -156,14 +170,14 @@ def math_op(nt, op, a, b=None, clamp=False):
 
 
 def make_metal_pbr(name, prefix, value=1.0, sat=0.7, hue=0.5, rough_mul=1.0, rough_add=0.02,
-                   metallic=1.0, normal_strength=0.45, tile=1.15, coat=0.0, color_mix=None, fallback=(0.6, 0.65, 0.72)):
-    """基于 ambientCG Metal011（CC0）的拉丝金属材质。"""
+                   metallic=1.0, normal_strength=0.45, tile=1.15, coat=0.0, color_mix=None,
+                   fallback=(0.6, 0.65, 0.72)):
     color_f = METALDIR / f"{prefix}_Color.jpg"
     rough_f = METALDIR / f"{prefix}_Roughness.jpg"
     normal_f = METALDIR / f"{prefix}_NormalGL.jpg"
     if not (color_f.exists() and rough_f.exists() and normal_f.exists()):
         return make_brushed_metal(name, fallback, 0.12, 0.28, aniso=0.55)
-    mat, nt, bsdf, out = new_principled(name)
+    mat, nt, bsdf, _out = new_principled(name)
     vec = obj_mapping(nt, (tile, tile, tile))
     ct = image_node(nt, load_img(color_f), vec)
     c = hsv_shift(nt, ct.outputs["Color"], hue=hue, sat=sat, val=value)
@@ -187,7 +201,7 @@ def make_metal_pbr(name, prefix, value=1.0, sat=0.7, hue=0.5, rough_mul=1.0, rou
 
 
 def make_brushed_metal(name, color, r_lo, r_hi, aniso=0.55, bump=0.03, stretch=(1.0, 26.0, 3.0)):
-    mat, nt, bsdf, out = new_principled(name)
+    mat, nt, bsdf, _out = new_principled(name)
     sset(bsdf, "Base Color", (*color, 1.0))
     sset(bsdf, "Metallic", 1.0)
     sset(bsdf, "Roughness", (r_lo + r_hi) * 0.5)
@@ -220,7 +234,7 @@ def make_brushed_metal(name, color, r_lo, r_hi, aniso=0.55, bump=0.03, stretch=(
 
 
 def make_simple(name, color, rough=0.5, metallic=0.0, coat=0.0):
-    mat, nt, bsdf, out = new_principled(name)
+    mat, _nt, bsdf, _out = new_principled(name)
     sset(bsdf, "Base Color", (*color, 1.0))
     sset(bsdf, "Roughness", rough)
     sset(bsdf, "Metallic", metallic)
@@ -246,64 +260,62 @@ def make_emission(name, color, strength):
 
 
 def make_ice(name="Ice"):
-    """冰面：ambientCG Ice003（CC0）裂纹/粗糙度/法线贴图 + SSS/透射/清漆，叠加霜粒细微凹凸。"""
     color_f = ICEDIR / "Ice003_Color.jpg"
     rough_f = ICEDIR / "Ice003_Roughness.jpg"
     normal_f = ICEDIR / "Ice003_NormalGL.jpg"
     disp_f = ICEDIR / "Ice003_Displacement.jpg"
-    mat, nt, bsdf, out = new_principled(name)
+    mat, nt, bsdf, _out = new_principled(name)
     sset(bsdf, "Metallic", 0.0)
     sset(bsdf, "IOR", 1.31)
-    sset(bsdf, "Roughness", 0.08)
-    sset(bsdf, "Transmission Weight", 0.30)
-    sset(bsdf, "Subsurface Weight", 0.50)
-    sset(bsdf, "Subsurface Radius", (0.36, 0.66, 1.0))
-    sset(bsdf, "Subsurface Scale", 0.28)
-    sset(bsdf, "Coat Weight", 0.80)
-    sset(bsdf, "Coat Roughness", 0.02)
+    sset(bsdf, "Roughness", 0.06)
+    sset(bsdf, "Transmission Weight", 0.34)
+    sset(bsdf, "Subsurface Weight", 0.56)
+    sset(bsdf, "Subsurface Radius", (0.32, 0.68, 1.0))
+    sset(bsdf, "Subsurface Scale", 0.32)
+    sset(bsdf, "Coat Weight", 0.90)
+    sset(bsdf, "Coat Roughness", 0.018)
 
-    vec = obj_mapping(nt, (0.24, 0.40, 0.40))
+    vec = obj_mapping(nt, (0.24, 0.42, 0.42))
     if color_f.exists() and rough_f.exists() and normal_f.exists():
         ct = image_node(nt, load_img(color_f), vec)
         bc = nt.nodes.new("ShaderNodeBrightContrast")
-        bc.inputs["Bright"].default_value = -0.04
-        bc.inputs["Contrast"].default_value = 0.42
+        bc.inputs["Bright"].default_value = -0.05
+        bc.inputs["Contrast"].default_value = 0.46
         nt.links.new(ct.outputs["Color"], bc.inputs["Color"])
-        c = hsv_shift(nt, bc.outputs["Color"], hue=0.535, sat=1.0, val=0.92)
-        c = mix_color(nt, c, (0.08, 0.34, 0.66, 1.0), fac=0.55)
+        c = hsv_shift(nt, bc.outputs["Color"], hue=0.535, sat=1.08, val=0.90)
+        c = mix_color(nt, c, (0.06, 0.32, 0.68, 1.0), fac=0.56)
         nt.links.new(c, bsdf.inputs["Base Color"])
         rt = image_node(nt, load_img(rough_f, True), vec)
-        r = math_op(nt, "MULTIPLY", rt.outputs["Color"], 0.70)
-        r = math_op(nt, "ADD", r, 0.012, clamp=True)
+        r = math_op(nt, "MULTIPLY", rt.outputs["Color"], 0.64)
+        r = math_op(nt, "ADD", r, 0.010, clamp=True)
         nt.links.new(r, bsdf.inputs["Roughness"])
         ntex = image_node(nt, load_img(normal_f, True), vec)
         nm = nt.nodes.new("ShaderNodeNormalMap")
-        nm.inputs["Strength"].default_value = 0.75
+        nm.inputs["Strength"].default_value = 0.72
         nt.links.new(ntex.outputs["Color"], nm.inputs["Color"])
         prev_normal = nm.outputs["Normal"]
         if disp_f.exists():
             dt = image_node(nt, load_img(disp_f, True), vec)
             bp = nt.nodes.new("ShaderNodeBump")
-            bp.inputs["Strength"].default_value = 0.20
-            bp.inputs["Distance"].default_value = 0.03
+            bp.inputs["Strength"].default_value = 0.18
+            bp.inputs["Distance"].default_value = 0.028
             nt.links.new(dt.outputs["Color"], bp.inputs["Height"])
             nt.links.new(prev_normal, bp.inputs["Normal"])
             prev_normal = bp.outputs["Normal"]
-        # 霜粒细噪声凹凸
         tc = nt.nodes.new("ShaderNodeTexCoord")
         nz = nt.nodes.new("ShaderNodeTexNoise")
-        nz.inputs["Scale"].default_value = 24.0
+        nz.inputs["Scale"].default_value = 28.0
         nz.inputs["Detail"].default_value = 4.0
         nz.inputs["Roughness"].default_value = 0.6
         nt.links.new(tc.outputs["Object"], nz.inputs["Vector"])
         bp2 = nt.nodes.new("ShaderNodeBump")
-        bp2.inputs["Strength"].default_value = 0.06
-        bp2.inputs["Distance"].default_value = 0.008
+        bp2.inputs["Strength"].default_value = 0.055
+        bp2.inputs["Distance"].default_value = 0.007
         nt.links.new(pick_output(nz, "Fac", "Factor"), bp2.inputs["Height"])
         nt.links.new(prev_normal, bp2.inputs["Normal"])
         nt.links.new(bp2.outputs["Normal"], bsdf.inputs["Normal"])
     else:
-        sset(bsdf, "Base Color", (0.58, 0.84, 0.97, 1.0))
+        sset(bsdf, "Base Color", (0.52, 0.84, 0.98, 1.0))
     return mat
 
 
@@ -321,19 +333,20 @@ def make_backdrop():
     ramp = nt.nodes.new("ShaderNodeValToRGB")
     e = ramp.color_ramp.elements
     e[0].position = 0.0
-    e[0].color = (0.004, 0.011, 0.021, 1.0)
+    e[0].color = (0.003, 0.009, 0.020, 1.0)
     e[1].position = 1.0
-    e[1].color = (0.026, 0.105, 0.165, 1.0)
-    mid = ramp.color_ramp.elements.new(0.55)
-    mid.color = (0.010, 0.042, 0.074, 1.0)
+    e[1].color = (0.018, 0.088, 0.155, 1.0)
+    mid = ramp.color_ramp.elements.new(0.50)
+    mid.color = (0.008, 0.036, 0.072, 1.0)
     nt.links.new(sep.outputs["Y"], ramp.inputs["Fac"])
     em = nt.nodes.new("ShaderNodeEmission")
-    em.inputs["Strength"].default_value = 1.25
+    em.inputs["Strength"].default_value = 1.15
     nt.links.new(ramp.outputs["Color"], em.inputs["Color"])
     nt.links.new(em.outputs[0], out.inputs["Surface"])
     return mat
 
 
+# ----------------------------------------------------------------------------- 几何工具
 def look_at(obj, target):
     d = Vector(target) - obj.location
     obj.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
@@ -392,9 +405,9 @@ def add_cylinder(name, radius, depth, loc, rot=(0, 0, 0), verts=48, bevel=0.0, m
     return ob
 
 
-def add_torus(name, major, minor, loc, mat):
+def add_torus(name, major, minor, loc, rot=(0, 0, 0), mat=None):
     bpy.ops.mesh.primitive_torus_add(major_radius=major, minor_radius=minor, major_segments=48, minor_segments=16,
-                                     location=loc)
+                                     location=loc, rotation=rot)
     ob = bpy.context.object
     ob.name = name
     for p in ob.data.polygons:
@@ -417,7 +430,7 @@ def add_chip(name, loc, scale, mat, seed):
     return ob
 
 
-# ----------------------------------------------------------------------------- 场景
+# ----------------------------------------------------------------------------- 场景构建
 def build_scene():
     random.seed(11)
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -433,9 +446,8 @@ def build_scene():
     scene.render.image_settings.color_mode = "RGB"
     scene.render.film_transparent = False
     scene.render.use_motion_blur = True
-    scene.render.motion_blur_shutter = 0.35
+    scene.render.motion_blur_shutter = 0.30
 
-    # GPU
     try:
         prefs = bpy.context.preferences.addons["cycles"].preferences
         prefs.compute_device_type = "OPTIX"
@@ -462,20 +474,19 @@ def build_scene():
     scene.cycles.caustics_reflective = False
     scene.cycles.caustics_refractive = False
 
-    # 色彩管理
     try:
         scene.view_settings.view_transform = "AgX"
     except Exception:
         pass
-    for look in ("AgX - Medium High Contrast", "AgX - High Contrast", "AgX - Punchy"):
+    for look in ("AgX - High Contrast", "AgX - Medium High Contrast", "AgX - Punchy"):
         try:
             scene.view_settings.look = look
             break
         except Exception:
             continue
-    scene.view_settings.exposure = -0.28
+    scene.view_settings.exposure = -0.22
 
-    # 世界：Poly Haven studio_kontrast_04 HDRI（CC0）提供工作室反射与环境光，深海军蓝作底
+    # 世界 HDRI
     world = bpy.data.worlds.new("ArcticWorld")
     world.use_nodes = True
     wnt = world.node_tree
@@ -485,12 +496,12 @@ def build_scene():
     if HDRI_PATH.exists():
         wnt.nodes.remove(bg)
         wbg = wnt.nodes.new("ShaderNodeBackground")
-        wbg.inputs["Strength"].default_value = 0.21
+        wbg.inputs["Strength"].default_value = 0.24
         env = wnt.nodes.new("ShaderNodeTexEnvironment")
         env.image = load_img(HDRI_PATH)
         wtc = wnt.nodes.new("ShaderNodeTexCoord")
         wmp = wnt.nodes.new("ShaderNodeMapping")
-        wmp.inputs["Rotation"].default_value[2] = radians(115)
+        wmp.inputs["Rotation"].default_value[2] = radians(122)
         wnt.links.new(wtc.outputs["Generated"], wmp.inputs["Vector"])
         wnt.links.new(wmp.outputs["Vector"], env.inputs["Vector"])
         wnt.links.new(env.outputs["Color"], wbg.inputs["Color"])
@@ -498,64 +509,81 @@ def build_scene():
         wnt.links.new(wbg.outputs[0], wout.inputs["Surface"])
     scene.world = world
 
-    # 材质（ambientCG Metal011 / Ice003 PBR 贴图，CC0）
-    m_steel = make_metal_pbr("BrushedSteel", "Metal011", value=0.98, sat=0.30, hue=0.555, rough_mul=0.62,
-                             rough_add=0.015, normal_strength=0.34, tile=2.2)
-    m_gun = make_metal_pbr("Gunmetal", "Metal011", value=0.30, sat=0.50, hue=0.575, rough_mul=0.85,
-                           rough_add=0.05, normal_strength=0.40, tile=2.4, color_mix=((0.018, 0.026, 0.038), 0.38))
-    m_copper = make_brushed_metal("Copper", (0.86, 0.44, 0.16), 0.12, 0.28, aniso=0.45, stretch=(6.0, 1.0, 3.0))
-    m_base = make_metal_pbr("BasePlate", "Metal011", value=0.42, sat=0.55, hue=0.56, rough_mul=1.25,
-                            rough_add=0.08, normal_strength=0.45, tile=0.72, color_mix=((0.012, 0.026, 0.048), 0.70))
-    m_dark = make_simple("DarkRubber", (0.015, 0.020, 0.030), rough=0.55)
+    # 材质
+    m_steel = make_metal_pbr("BrushedSteel", "Metal011", value=1.02, sat=0.25, hue=0.555, rough_mul=0.58,
+                             rough_add=0.012, normal_strength=0.32, tile=2.3, coat=0.15)
+    m_chrome = make_brushed_metal("Chrome", (0.86, 0.90, 0.94), 0.05, 0.13, aniso=0.30, bump=0.008, stretch=(2.0, 12.0, 2.0))
+    m_gun = make_metal_pbr("Gunmetal", "Metal011", value=0.28, sat=0.52, hue=0.578, rough_mul=0.82,
+                           rough_add=0.045, normal_strength=0.40, tile=2.4, color_mix=((0.016, 0.028, 0.046), 0.42))
+    m_brass = make_brushed_metal("Brass", (0.94, 0.72, 0.28), 0.10, 0.22, aniso=0.50, bump=0.018, stretch=(18.0, 18.0, 2.0))
+    m_copper = make_brushed_metal("Copper", (0.88, 0.46, 0.18), 0.12, 0.26, aniso=0.45, stretch=(6.0, 1.0, 3.0))
+    m_base = make_metal_pbr("BasePlate", "Metal011", value=0.38, sat=0.55, hue=0.56, rough_mul=1.20,
+                            rough_add=0.08, normal_strength=0.42, tile=0.72, color_mix=((0.010, 0.024, 0.046), 0.72))
+    m_dark = make_simple("DarkRubber", (0.014, 0.018, 0.028), rough=0.55)
     m_ice = make_ice("Ice")
-    m_floor = make_simple("Floor", (0.006, 0.014, 0.026), rough=0.22, metallic=0.45, coat=0.3)
+    m_floor = make_simple("Floor", (0.005, 0.012, 0.024), rough=0.20, metallic=0.48, coat=0.35)
     m_back = make_backdrop()
-    m_glow = make_emission("GlowCyan", (0.03, 0.62, 1.0), 4.5)
-    m_line = make_emission("GlowLine", (0.04, 0.55, 0.92), 2.0)
-    m_tick = make_emission("GlowTick", (0.10, 0.62, 0.95), 1.35)
-    m_dust = make_emission("IceDust", (0.45, 0.78, 1.0), 1.5)
+    m_glow = make_emission("GlowCyan", (0.04, 0.72, 1.0), 5.2)
+    m_glow_amber = make_emission("GlowAmber", (1.0, 0.56, 0.12), 4.6)
+    m_line = make_emission("GlowLine", (0.04, 0.58, 0.96), 2.1)
+    m_tick = make_emission("GlowTick", (0.12, 0.68, 1.0), 1.55)
+    m_dust = make_emission("IceDust", (0.50, 0.84, 1.0), 1.8)
 
     # 背景幕与地面
     bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0, 7.6, 3.0), rotation=(radians(90), 0, 0))
     back = bpy.context.object
     back.name = "Backdrop"
-    back.scale = (46, 20, 1)
+    back.scale = (48, 22, 1)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     back.data.materials.append(m_back)
 
-    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0, 0, -0.185))
+    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(0, 0, -0.22))
     floor = bpy.context.object
     floor.name = "Floor"
-    floor.scale = (70, 70, 1)
+    floor.scale = (72, 72, 1)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     floor.data.materials.append(m_floor)
 
-    # 基座与冰面
-    add_box("BasePlate", (9.6, 3.25, 0.18), (0, 0, -0.09), bevel=0.035, seg=4, mat=m_base)
-    add_box("IceSlab", (8.3, 2.2, 0.46), (0, 0, 0.23), bevel=0.075, seg=5, mat=m_ice)
+    # ------------------------------ CNC 精密冰槽冷台 ------------------------------
+    add_box("BasePlate", (9.8, 3.40, 0.19), (0, 0, -0.10), bevel=0.032, seg=4, mat=m_base)
+    add_box("CopperThermalPlate", (8.55, 2.48, 0.045), (0, 0, 0.008), bevel=0.012, seg=2, mat=m_copper)
+    # 两侧半导体制冷散热鳍片
+    for side in (-1, 1):
+        for i in range(13):
+            fx = -3.72 + i * 0.62
+            add_box(f"Fin_{side}_{i}", (0.18, 0.36, 0.12), (fx, side * 1.48, -0.10), bevel=0.012, seg=2, mat=m_gun)
+    # 冰块主体
+    add_box("IceSlab", (8.30, 2.20, 0.44), (0, 0, 0.24), bevel=0.068, seg=5, mat=m_ice)
 
-    # 冰面标线与刻度（仪器风格）
-    for sx in (-2.86, 2.86):
-        add_box(f"EdgeLine{sx}", (0.035, 1.42, 0.006), (sx, 0, 0.463), mat=m_glow, smooth=False)
-    for i in range(13):
-        x = -2.6 + 0.4333 * i
-        ln = 0.28 if i % 2 == 0 else 0.16
-        add_box(f"Tick{i}", (0.018, ln, 0.005), (x, -0.88, 0.462), mat=m_tick, smooth=False)
+    # 双精密不锈钢直线导轨与端块
+    for sy in (-1.22, 1.22):
+        add_cylinder(f"GuideRail_{sy}", 0.042, 8.80, (0, sy, 0.25), rot=(0, radians(90), 0), verts=32, mat=m_chrome)
+        for sx in (-4.42, 4.42):
+            add_box(f"RailBlock_{sy}_{sx}", (0.24, 0.18, 0.34), (sx, sy, 0.16), bevel=0.018, seg=3, mat=m_gun)
+            add_cylinder(f"RailBolt_{sy}_{sx}", 0.032, 0.04, (sx, sy, 0.34), verts=6, bevel=0.004, mat=m_chrome, smooth=False)
+    # 冰槽前端发光状态条（左侧起点青、右侧终点琥珀）
+    for sx, mat_e, tag in ((-2.86, m_glow, "Start"), (2.86, m_glow_amber, "End")):
+        add_box(f"EdgeLine_{tag}", (0.038, 1.44, 0.006), (sx, 0, 0.463), mat=mat_e, smooth=False)
+    # 毫米激光刻度尺
+    for i in range(17):
+        x = -2.80 + 0.35 * i
+        ln = 0.28 if i % 4 == 0 else (0.19 if i % 2 == 0 else 0.12)
+        add_box(f"Tick{i}", (0.016, ln, 0.005), (x, -0.88, 0.462), mat=m_tick, smooth=False)
     for sy in (-0.34, 0.34):
-        add_box(f"TrackLine{sy}", (5.66, 0.012, 0.004), (0, sy, 0.4615), mat=m_line, smooth=False)
+        add_box(f"TrackLine{sy}", (5.72, 0.013, 0.004), (0, sy, 0.4615), mat=m_line, smooth=False)
 
-    # 冰屑
-    for i in range(16):
+    # 边缘碎冰晶
+    for i in range(18):
         side = 1 if i % 2 == 0 else -1
         x = random.uniform(-3.8, 3.8)
-        y = side * random.uniform(0.78, 1.02)
-        s = random.uniform(0.6, 1.5)
-        add_chip(f"Chip{i}", (x, y, 0.462 + 0.008 * s), (0.055 * s, 0.038 * s, 0.016 * s), m_ice, seed=100 + i)
-    for i in range(5):
+        y = side * random.uniform(0.76, 1.02)
+        s = random.uniform(0.55, 1.45)
+        add_chip(f"Chip{i}", (x, y, 0.462 + 0.008 * s), (0.052 * s, 0.036 * s, 0.016 * s), m_ice, seed=100 + i)
+    for i in range(6):
         add_chip(f"ChipEdge{i}", (random.uniform(-3.5, 3.5), random.uniform(-0.62, -0.48), 0.462),
-                 (0.03, 0.022, 0.010), m_ice, seed=300 + i)
+                 (0.028, 0.020, 0.010), m_ice, seed=300 + i)
 
-    # ------------------------------ 滑块 ------------------------------
+    # ------------------------------ 精密金属滑块总成 ------------------------------
     rig = bpy.data.objects.new("SliderRig", None)
     scene.collection.objects.link(rig)
     rig.empty_display_size = 0.2
@@ -564,35 +592,44 @@ def build_scene():
         ob.parent = rig
         return ob
 
-    attach(add_box("SliderSkidL", (0.64, 0.045, 0.02), (0, 0.155, 0.010), bevel=0.006, mat=m_dark))
-    attach(add_box("SliderSkidR", (0.64, 0.045, 0.02), (0, -0.155, 0.010), bevel=0.006, mat=m_dark))
-    attach(add_box("SliderBody", (0.68, 0.46, 0.24), (0, 0, 0.140), bevel=0.040, seg=4, mat=m_steel))
-    attach(add_box("SliderCap", (0.60, 0.39, 0.07), (0, 0, 0.295), bevel=0.022, seg=4, mat=m_gun))
-    # 顶盖铜嵌条与发光指示条
-    attach(add_box("CopperInlay", (0.036, 0.30, 0.012), (0.195, 0, 0.333), bevel=0.004, mat=m_copper))
-    attach(add_box("GlowSlot", (0.016, 0.27, 0.010), (-0.245, 0, 0.332), mat=m_glow, smooth=False))
-    # 传感器端口
-    attach(add_cylinder("PortOuter", 0.088, 0.034, (0.03, 0, 0.347), bevel=0.006, mat=m_steel))
-    attach(add_torus("PortRing", 0.098, 0.008, (0.03, 0, 0.335), m_copper))
-    attach(add_cylinder("PortInner", 0.055, 0.014, (0.03, 0, 0.370), bevel=0.003, mat=m_gun))
-    attach(add_cylinder("PortCore", 0.020, 0.010, (0.03, 0, 0.381), bevel=0.002, mat=m_glow, smooth=False))
-    # 六角螺栓
-    for ix, sx in enumerate((-0.238, 0.175)):
-        for iy, sy in enumerate((-0.142, 0.142)):
-            if sx > 0 and sy > 0:
-                continue
-            attach(add_cylinder(f"Bolt{ix}{iy}", 0.025, 0.018, (sx, sy, 0.337), verts=6, bevel=0.003,
-                                mat=m_gun, smooth=False))
-    # 侧面装饰槽与 LED 灯带
-    for sy in (-0.2315, 0.2315):
-        attach(add_box(f"SideGroove{sy}", (0.52, 0.010, 0.022), (0, sy, 0.175), mat=m_dark, smooth=False))
-    attach(add_box("FrontLed", (0.36, 0.008, 0.016), (0.0, -0.233, 0.085), mat=m_glow, smooth=False))
+    # 双抛光接触滑靴（紧贴冰面）
+    attach(add_box("SliderSkidL", (0.68, 0.052, 0.022), (0, 0.165, 0.011), bevel=0.006, mat=m_chrome))
+    attach(add_box("SliderSkidR", (0.68, 0.052, 0.022), (0, -0.165, 0.011), bevel=0.006, mat=m_chrome))
+    # CNC 304 不锈钢主体
+    attach(add_box("SliderBody", (0.72, 0.48, 0.235), (0, 0, 0.138), bevel=0.038, seg=4, mat=m_steel))
+    # 钛灰上盖板
+    attach(add_box("SliderCap", (0.64, 0.41, 0.068), (0, 0, 0.290), bevel=0.020, seg=4, mat=m_gun))
+    # 顶部精密滚花黄铜配重砝码柱（代表标准正压力 N=3.85N）
+    attach(add_cylinder("WeightCollar", 0.138, 0.016, (-0.06, 0, 0.332), verts=48, bevel=0.003, mat=m_copper))
+    attach(add_cylinder("WeightPuck", 0.122, 0.105, (-0.06, 0, 0.390), verts=48, bevel=0.008, mat=m_brass))
+    attach(add_cylinder("WeightGroove", 0.124, 0.014, (-0.06, 0, 0.405), verts=48, bevel=0.002, mat=m_gun))
+    attach(add_cylinder("WeightKnob", 0.048, 0.036, (-0.06, 0, 0.456), verts=32, bevel=0.005, mat=m_chrome))
+    # 热电偶测温微探头端口（偏右）
+    attach(add_cylinder("PortOuter", 0.066, 0.030, (0.16, 0, 0.338), verts=36, bevel=0.005, mat=m_steel))
+    attach(add_torus("PortRing", 0.072, 0.007, (0.16, 0, 0.326), mat=m_copper))
+    attach(add_cylinder("PortInner", 0.040, 0.014, (0.16, 0, 0.356), verts=32, bevel=0.002, mat=m_gun))
+    attach(add_cylinder("PortCore", 0.017, 0.010, (0.16, 0, 0.365), verts=24, bevel=0.002, mat=m_glow, smooth=False))
+    # 四角沉孔内六角不锈钢螺栓
+    for ix, sx in enumerate((-0.258, 0.258)):
+        for iy, sy in enumerate((-0.148, 0.148)):
+            attach(add_cylinder(f"Bolt{ix}{iy}", 0.022, 0.016, (sx, sy, 0.330), verts=6, bevel=0.003,
+                                mat=m_chrome, smooth=False))
+    # 顶盖铜嵌条与尾部发光指示条
+    attach(add_box("GlowSlot", (0.016, 0.24, 0.010), (-0.275, 0, 0.328), mat=m_glow, smooth=False))
+    # 侧面 CNC 装饰槽 + 前/侧 LED 状态条
+    for sy in (-0.241, 0.241):
+        attach(add_box(f"SideGroove{sy}", (0.56, 0.010, 0.022), (0, sy, 0.175), mat=m_dark, smooth=False))
+    attach(add_box("FrontLed", (0.38, 0.009, 0.016), (0.0, -0.243, 0.088), mat=m_glow, smooth=False))
+    # 前端（+X 方向）YSC 拉力传感器耦合头与牵引环（Qt 实时力矢光束精确锚点）
+    attach(add_box("PullMount", (0.060, 0.125, 0.092), (0.382, 0, 0.138), bevel=0.012, seg=3, mat=m_gun))
+    attach(add_cylinder("LoadPin", 0.026, 0.065, (0.425, 0, 0.138), rot=(0, radians(90), 0), verts=28, mat=m_copper))
+    attach(add_torus("PullRing", 0.044, 0.010, (0.478, 0, 0.138), rot=(radians(90), 0, 0), mat=m_chrome))
 
     # ------------------------------ 悬浮冰尘 ------------------------------
     dust_objs = []
-    for i in range(34):
-        r = random.uniform(0.006, 0.020)
-        loc = (random.uniform(-4.6, 4.6), random.uniform(-3.2, 1.8), random.uniform(0.75, 2.7))
+    for i in range(32):
+        r = random.uniform(0.006, 0.018)
+        loc = (random.uniform(-4.6, 4.6), random.uniform(-3.0, 1.8), random.uniform(0.75, 2.6))
         bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=r, location=loc)
         ob = bpy.context.object
         ob.name = f"Dust{i}"
@@ -601,8 +638,8 @@ def build_scene():
         ob.data.materials.append(m_dust)
         dust_objs.append(ob)
 
-    # ------------------------------ 灯光 ------------------------------
-    def area(name, loc, size, size_y, energy, color, target=(0, 0, 0.55)):
+    # ------------------------------ 电影级三点 + 冷暖轮廓光 ------------------------------
+    def area(name, loc, size, size_y, energy, color, target=(0, 0, 0.58)):
         bpy.ops.object.light_add(type="AREA", location=loc)
         ob = bpy.context.object
         ob.name = name
@@ -614,16 +651,16 @@ def build_scene():
         look_at(ob, target)
         return ob
 
-    area("KeySoftbox", (-3.4, -4.3, 4.6), 3.6, 2.4, 480, (0.78, 0.90, 1.0))
-    area("RimWarm", (4.8, 3.2, 1.95), 3.2, 1.0, 1900, (1.0, 0.40, 0.10), target=(0.4, 0, 0.65))
-    area("RimCool", (-4.4, 2.8, 3.1), 3.6, 1.1, 2100, (0.08, 0.52, 1.0), target=(-0.3, 0, 0.6))
-    area("TopStrip", (0.2, -0.25, 5.3), 5.6, 0.4, 420, (0.86, 0.95, 1.0))
-    area("WarmKick", (2.7, -2.0, 1.25), 1.1, 0.7, 520, (1.0, 0.50, 0.18), target=(0.2, 0, 0.62))
+    area("KeySoftbox", (-3.5, -4.4, 4.6), 3.8, 2.4, 520, (0.80, 0.92, 1.0))
+    area("RimWarm", (4.9, 3.1, 1.95), 3.2, 1.0, 2100, (1.0, 0.44, 0.12), target=(0.4, 0, 0.65))
+    area("RimCool", (-4.4, 2.7, 3.1), 3.6, 1.1, 2200, (0.10, 0.58, 1.0), target=(-0.3, 0, 0.6))
+    area("TopStrip", (0.2, -0.25, 5.2), 5.8, 0.42, 460, (0.88, 0.96, 1.0))
+    area("WarmKick", (2.8, -2.1, 1.30), 1.2, 0.72, 580, (1.0, 0.56, 0.18), target=(0.2, 0, 0.62))
 
-    # 背景虚化光斑（景深散景，位于冰面地平线附近，增加空间层次）
-    m_bok_cyan = make_emission("BokehCyan", (0.12, 0.66, 1.0), 7.0)
-    m_bok_warm = make_emission("BokehWarm", (1.0, 0.50, 0.20), 6.0)
-    m_bok_white = make_emission("BokehWhite", (0.72, 0.90, 1.0), 5.0)
+    # 背景散景光斑
+    m_bok_cyan = make_emission("BokehCyan", (0.12, 0.72, 1.0), 7.2)
+    m_bok_warm = make_emission("BokehWarm", (1.0, 0.54, 0.20), 6.4)
+    m_bok_white = make_emission("BokehWhite", (0.74, 0.92, 1.0), 5.2)
     bokeh_specs = [
         (-5.4, 4.8, 0.85, 0.055, m_bok_cyan), (-3.8, 5.4, 0.72, 0.045, m_bok_warm), (-2.6, 4.4, 0.95, 0.04, m_bok_white),
         (2.6, 4.9, 0.92, 0.05, m_bok_cyan), (3.9, 4.3, 0.76, 0.05, m_bok_warm), (5.2, 5.5, 0.86, 0.055, m_bok_white),
@@ -638,18 +675,18 @@ def build_scene():
             p.use_smooth = True
         ob.data.materials.append(bm0)
 
-    # ------------------------------ 相机 ------------------------------
+    # 相机
     cam_data = bpy.data.cameras.new("Camera")
     cam = bpy.data.objects.new("Camera", cam_data)
     scene.collection.objects.link(cam)
     scene.camera = cam
-    cam_data.lens = 60
+    cam_data.lens = 58
     cam_data.sensor_width = 36
     cam_data.dof.use_dof = True
     cam_data.dof.focus_object = rig
     cam_data.dof.aperture_fstop = 2.9
 
-    # ------------------------------ 动画 ------------------------------
+    # 动画（电影级跟拍）
     t0 = time.time()
     for i in range(N_FRAMES):
         f = i + 1
@@ -657,33 +694,27 @@ def build_scene():
         lf = LIFT[i]
         lt = LATERAL[i]
         v = VEL[i]
-        bx = -2.55 + 5.10 * p
-        by = lt * 1.8
-        bz = 0.46 + lf * 0.55
+        bx = -2.45 + 4.90 * p
+        by = lt * 1.4
+        bz = 0.46 + lf * 0.12  # 紧贴冰面，微小震颤真实自然
         rig.location = (bx, by, bz)
-        rig.rotation_euler = (
-            radians(lt * 8.0),
-            radians(-1.4 * v),
-            radians(0.5 * sin(p * 2 * pi)),
-        )
+        rig.rotation_euler = (radians(lt * 3.0), radians(-0.6 * v), 0.0)
         rig.keyframe_insert("location", frame=f)
         rig.keyframe_insert("rotation_euler", frame=f)
 
-        # 相机随动：贴近跟拍 + 轻微推进，形成电影感运动镜头
-        tgt = Vector((bx * 0.92 + 0.14, 0.02, 0.60))
-        cpos = Vector((bx * 0.68 - 0.95, -3.25 + 0.28 * p, 1.34 + 0.12 * p))
+        tgt = Vector((bx * 0.90 + 0.12, 0.02, 0.64))
+        cpos = Vector((bx * 0.66 - 1.05, -3.35 + 0.24 * p, 1.38 + 0.10 * p))
         cam.location = cpos
         look_at(cam, tgt)
         cam.keyframe_insert("location", frame=f)
         cam.keyframe_insert("rotation_euler", frame=f)
 
-        # 冰尘缓慢上浮摆动
         if i % 10 == 0 or i == N_FRAMES - 1:
             for j, ob in enumerate(dust_objs):
                 ph = j * 1.7
                 dx = 0.10 * math.sin(0.5 * p * 2 * pi + ph)
-                dz = 0.22 * p + 0.05 * math.sin(1.2 * p * 2 * pi + ph)
-                dy = 0.08 * math.sin(0.8 * p * 2 * pi + ph * 0.6)
+                dz = 0.20 * p + 0.04 * math.sin(1.2 * p * 2 * pi + ph)
+                dy = 0.07 * math.sin(0.8 * p * 2 * pi + ph * 0.6)
                 base = ob.get("dust_base")
                 if base is None:
                     base = (ob.location.x, ob.location.y, ob.location.z)
@@ -695,21 +726,16 @@ def build_scene():
 
 
 def render_viewport_assets(scene, rig, cam):
-    """渲染桌面 3D 视口用的静态背景板、透明滑块精灵与相机投影元数据。
-
-    输出（默认 assets/blender/）：
-      viewport_plate.jpg        固定机位的冰面轨道背景板（无滑块，供 Qt 视口作为底图）
-      viewport_slider_raw.png   与背景板同机位的透明背景金属滑块（由 make_viewport_assets.py 裁切/生成倒影）
-      viewport_meta_raw.json    轨道采样点的归一化屏幕坐标、缩放、切向角、光点位置
-    这样 3D 视口可完全沿用当前 CSV 的运动学，同时具备 Cycles 光线追踪的金属/冰面光影。
-    """
+    """渲染桌面 3D 视口素材：冰轨背景板 + 17 帧多视角透明滑块序列 + 投影元数据。"""
     from bpy_extras.object_utils import world_to_camera_view
 
     W, H = RES_X, RES_Y
+    n_sprites = max(1, int(OPT["sprites"]))
     out_dir = Path(OPT["out_dir"]) if OPT["out_dir"] else ASSETS
+    seq_dir = out_dir / "_seq_tmp"
     out_dir.mkdir(parents=True, exist_ok=True)
+    seq_dir.mkdir(parents=True, exist_ok=True)
 
-    # 清除动画（滑块 / 相机 / 冰尘），改为固定机位
     for ob in bpy.data.objects:
         if ob.animation_data:
             ob.animation_data_clear()
@@ -717,24 +743,22 @@ def render_viewport_assets(scene, rig, cam):
     rig.location = (0.0, 0.0, 0.46)
     rig.rotation_euler = (0.0, 0.0, 0.0)
 
-    # 固定电影机位：近景 3/4 视角俯看冰面轨道，滑块约占画面宽度 20%
     cam_data = cam.data
-    cam_data.lens = 52.0
+    cam_data.lens = 50.0
     cam_data.sensor_width = 36.0
     cam_data.dof.use_dof = True
     cam_data.dof.focus_object = rig
-    cam_data.dof.aperture_fstop = 2.8
-    cam.location = Vector((0.05, -4.90, 1.46))
-    look_at(cam, (0.02, 0.06, 0.49))
+    cam_data.dof.aperture_fstop = 3.2
+    cam.location = Vector((0.06, -4.85, 1.48))
+    look_at(cam, (0.04, 0.04, 0.56))
     bpy.context.view_layer.update()
 
-    # 追加一层背景虚化光斑（远近、大小、冷暖错落），增强景深与空间氛围
     rng = random.Random(2026)
     bokeh_mats = [m for m in bpy.data.materials if m.name.startswith("Bokeh")]
     if bokeh_mats:
-        for i in range(22):
-            r = rng.uniform(0.022, 0.070)
-            loc = (rng.uniform(-3.4, 3.4), rng.uniform(2.8, 6.6), rng.uniform(0.30, 1.55))
+        for i in range(20):
+            r = rng.uniform(0.024, 0.068)
+            loc = (rng.uniform(-3.6, 3.6), rng.uniform(2.8, 6.6), rng.uniform(0.32, 1.55))
             bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=r, location=loc)
             ob = bpy.context.object
             ob.name = f"ViewportBokeh{i}"
@@ -748,23 +772,8 @@ def render_viewport_assets(scene, rig, cam):
     scene.render.use_motion_blur = False
     scene.cycles.samples = int(OPT["samples"])
     scene.cycles.use_denoising = True
-    scene.use_nodes = False  # 辉光由 make_viewport_assets.py 后期叠加，避免依赖 Blender 6 变更的合成器 API
+    scene.use_nodes = False
 
-    # ---------- 1) 背景板：隐藏滑块，仅保留冰面、轨道、光斑与景深 ----------
-    slider_objs = [ob for ob in rig.children_recursive]
-    for ob in slider_objs:
-        ob.hide_render = True
-    scene.render.film_transparent = False
-    scene.render.image_settings.file_format = "JPEG"
-    scene.render.image_settings.color_mode = "RGB"
-    scene.render.image_settings.quality = 93
-    plate_path = out_dir / "viewport_plate_raw.jpg"
-    scene.render.filepath = str(plate_path.resolve())
-    t0 = time.time()
-    bpy.ops.render.render(write_still=True)
-    print("[viewport] plate", plate_path, "in", round(time.time() - t0, 2), "s")
-
-    # ---------- 2) 投影元数据（与 CSV 运动学对接） ----------
     def px(pt):
         co = world_to_camera_view(scene, cam, Vector(pt))
         return (float(co.x) * W, (1.0 - float(co.y)) * H)
@@ -773,43 +782,45 @@ def render_viewport_assets(scene, rig, cam):
         x, y = px(pt)
         return [x / W, y / H]
 
+    # 1) 背景板（无滑块）
+    slider_objs = list(rig.children_recursive)
+    for ob in slider_objs:
+        ob.hide_render = True
+    scene.render.film_transparent = False
+    scene.render.image_settings.file_format = "JPEG"
+    scene.render.image_settings.color_mode = "RGB"
+    scene.render.image_settings.quality = 94
+    plate_path = out_dir / "viewport_plate_raw.jpg"
+    scene.render.filepath = str(plate_path.resolve())
+    t0 = time.time()
+    bpy.ops.render.render(write_still=True)
+    print("[viewport] plate", plate_path.name, "in", round(time.time() - t0, 1), "s")
+
+    # 2) 轨道投影元数据
     Z = 0.46
-    X_SPAN = 1.00  # 视口内滑块行程（世界坐标 ±1.00），适配约 1.6–2.2 的卡片宽高比
+    X_SPAN = 1.45  # 更长行程（世界坐标 ±1.45），呈现明显真实透视与滑行空间
     track = []
     for i in range(49):
         t = i / 48.0
         xw = -X_SPAN + 2.0 * X_SPAN * t
         u, v = norm((xw, 0.0, Z))
-        xl, _ = px((xw - 0.34, 0.0, Z))
-        xr, _ = px((xw + 0.34, 0.0, Z))
+        xl, _ = px((xw - 0.36, 0.0, Z))
+        xr, _ = px((xw + 0.36, 0.0, Z))
         ax, ay = px((xw - 0.25, 0.0, Z))
         bx2, by2 = px((xw + 0.25, 0.0, Z))
         ang = math.degrees(math.atan2(by2 - ay, bx2 - ax))
-        track.append({"t": round(t, 4), "u": round(u, 6), "v": round(v, 6),
-                      "width_px": round(abs(xr - xl), 3), "angle_deg": round(ang, 4)})
+        hu, hv = norm((xw + 0.515, 0.0, Z + 0.138))
+        track.append({
+            "t": round(t, 4), "u": round(u, 6), "v": round(v, 6),
+            "hook_u": round(hu, 6), "hook_v": round(hv, 6),
+            "width_px": round(abs(xr - xl), 3), "angle_deg": round(ang, 4),
+        })
     mid = len(track) // 2
     ref_w = track[mid]["width_px"]
     for s in track:
         s["scale"] = round(s["width_px"] / ref_w, 5)
-    cam_pos = cam.matrix_world.translation.copy()
-    meta = {
-        "width": W, "height": H,
-        "camera": {"loc": [round(v, 4) for v in cam_pos], "lens": cam_data.lens,
-                   "fstop": cam_data.dof.aperture_fstop},
-        "track": track,
-        "ref_anchor": [track[mid]["u"], track[mid]["v"]],
-        "lift_vec": [norm((0.0, 0.0, Z + 0.10))[0] - norm((0.0, 0.0, Z))[0],
-                     norm((0.0, 0.0, Z + 0.10))[1] - norm((0.0, 0.0, Z))[1]],
-        "lateral_vec": [norm((0.0, 0.10, Z))[0] - norm((0.0, 0.0, Z))[0],
-                        norm((0.0, 0.10, Z))[1] - norm((0.0, 0.0, Z))[1]],
-        "glow_points": {
-            "front_led": norm((0.0, -0.233, Z + 0.085)),
-            "top_slot": norm((-0.245, 0.0, Z + 0.332)),
-            "port_core": norm((0.03, 0.0, Z + 0.381)),
-        },
-    }
 
-    # ---------- 3) 透明滑块精灵：只保留滑块部件（世界与灯光继续参与反射） ----------
+    # 3) 多视角透明滑块序列（真实 3D 透视 + 随位置流转的金属高光反射）
     def under_rig(ob):
         cur = ob
         while cur is not None:
@@ -822,21 +833,65 @@ def render_viewport_assets(scene, rig, cam):
         if ob.type in {"LIGHT", "CAMERA"}:
             continue
         ob.hide_render = not under_rig(ob)
-    scene.use_nodes = False  # 精灵不叠辉光，辉光由 Qt 实时叠加
+
     scene.render.film_transparent = True
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
     scene.render.image_settings.color_depth = "8"
-    scene.render.image_settings.compression = 70
-    sprite_path = out_dir / "viewport_slider_raw.png"
-    scene.render.filepath = str(sprite_path.resolve())
-    t0 = time.time()
-    bpy.ops.render.render(write_still=True)
-    print("[viewport] sprite", sprite_path, "in", round(time.time() - t0, 2), "s")
+    scene.render.image_settings.compression = 65
+    # 精灵单帧无需背景散景，略降采样保持极致锐利且提速
+    scene.cycles.samples = max(48, int(OPT["samples"]) // 2)
 
+    sprite_meta = []
+    t_seq = time.time()
+    for k in range(n_sprites):
+        t = k / max(n_sprites - 1, 1) if n_sprites > 1 else 0.5
+        xw = -X_SPAN + 2.0 * X_SPAN * t
+        rig.location = (xw, 0.0, Z)
+        bpy.context.view_layer.update()
+        sp_path = seq_dir / f"sp_{k:02d}.png"
+        scene.render.filepath = str(sp_path.resolve())
+        bpy.ops.render.render(write_still=True)
+        u_k, v_k = norm((xw, 0.0, Z))
+        hu_k, hv_k = norm((xw + 0.515, 0.0, Z + 0.138))
+        sprite_meta.append({
+            "k": k, "t": round(t, 4), "x_world": round(xw, 4),
+            "file": sp_path.name,
+            "anchor_norm": [round(u_k, 6), round(v_k, 6)],
+            "hook_norm": [round(hu_k, 6), round(hv_k, 6)],
+            "front_led": norm((xw, -0.243, Z + 0.088)),
+            "top_slot": norm((xw - 0.275, 0.0, Z + 0.328)),
+            "port_core": norm((xw + 0.16, 0.0, Z + 0.365)),
+        })
+        if k == n_sprites // 2:
+            import shutil
+            shutil.copy2(sp_path, out_dir / "viewport_slider_raw.png")
+    print(f"[viewport] {n_sprites} multi-angle sprites rendered in {time.time() - t_seq:.1f} s")
+
+    # 还原滑块到中点记录全局锚点
+    rig.location = (0.0, 0.0, Z)
+    bpy.context.view_layer.update()
+    cam_pos = cam.matrix_world.translation.copy()
+    meta = {
+        "width": W, "height": H,
+        "camera": {"loc": [round(v, 4) for v in cam_pos], "lens": cam_data.lens,
+                   "fstop": cam_data.dof.aperture_fstop},
+        "track": track,
+        "ref_anchor": [track[mid]["u"], track[mid]["v"]],
+        "lift_vec": [norm((0.0, 0.0, Z + 0.10))[0] - norm((0.0, 0.0, Z))[0],
+                     norm((0.0, 0.0, Z + 0.10))[1] - norm((0.0, 0.0, Z))[1]],
+        "lateral_vec": [norm((0.0, 0.10, Z))[0] - norm((0.0, 0.0, Z))[0],
+                        norm((0.0, 0.10, Z))[1] - norm((0.0, 0.0, Z))[1]],
+        "glow_points": {
+            "front_led": norm((0.0, -0.243, Z + 0.088)),
+            "top_slot": norm((-0.275, 0.0, Z + 0.328)),
+            "port_core": norm((0.16, 0.0, Z + 0.365)),
+        },
+        "sprites_raw": sprite_meta,
+    }
     meta_path = out_dir / "viewport_meta_raw.json"
     meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-    print("[viewport] meta", meta_path)
+    print("[viewport] meta ->", meta_path)
 
 
 def main():
@@ -851,13 +906,17 @@ def main():
         scene.frame_set(int(OPT["frame"]))
         out = Path(OPT["out"])
         out.parent.mkdir(parents=True, exist_ok=True)
+        scene.render.image_settings.file_format = "JPEG" if out.suffix.lower() in (".jpg", ".jpeg") else "PNG"
+        if out.suffix.lower() in (".jpg", ".jpeg"):
+            scene.render.image_settings.quality = 94
         scene.render.filepath = str(out.resolve())
         t = time.time()
         bpy.ops.render.render(write_still=True)
-        print("[preview]", out, "in", round(time.time() - t, 2), "s")
+        print("[preview]", out, "in", round(time.time() - t, 1), "s")
     elif mode == "anim":
         fdir = Path(OPT["frames_dir"])
         fdir.mkdir(parents=True, exist_ok=True)
+        scene.render.image_settings.file_format = "PNG"
         scene.render.filepath = str((fdir / "frame_").resolve())
         t = time.time()
         bpy.ops.render.render(animation=True)

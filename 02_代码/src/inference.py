@@ -80,6 +80,23 @@ class InferenceEngine:
         self.gbr = joblib.load(MODELS / "gbr_huber.joblib")
         self.rf = joblib.load(MODELS / "rf_regressor.joblib")
         self.rf_q = joblib.load(MODELS / "rf_quality.joblib")
+        self.q_ens = None
+        qe_path = MODELS / "quality_ensemble.joblib"
+        if qe_path.exists():
+            try:
+                self.q_ens = joblib.load(qe_path)
+            except Exception:
+                self.q_ens = None
+        self.w_ph, self.w_gb = 0.4, 0.6
+        ew_path = MODELS / "ensemble_weights.json"
+        if ew_path.exists():
+            try:
+                ew = json.loads(ew_path.read_text(encoding="utf-8"))
+                ws = ew.get("weights", {})
+                self.w_ph = float(ws.get("physics_huber", 0.4))
+                self.w_gb = float(ws.get("gbr_huber", 0.6))
+            except Exception:
+                pass
         tick("加载 PGAP-Net 5 折模型…")
         self._lock = threading.Lock()
         self.pgap_models = []
@@ -153,8 +170,16 @@ class InferenceEngine:
         p_huber = float(self._deploy(self.huber, Xrow[self.huber["features"]].values)[0])
         p_gbr = float(self._deploy(self.gbr, Xrow[self.gbr["features"]].values)[0])
         p_rf = float(self._deploy(self.rf, Xrow[self.rf["features"]].values)[0])
-        p_ens = 0.6 * p_huber + 0.4 * p_gbr
+        p_ens = self.w_ph * p_huber + self.w_gb * p_gbr
         qprob_rf = float(self.rf_q["model"].predict_proba(Xrow[self.rf_q["features"]].values)[0, 1])
+        qprob_lr, qprob_gb, qprob_cal = qprob_rf, qprob_rf, qprob_rf
+        if self.q_ens is not None:
+            Xq = Xrow[self.q_ens["features"]].values
+            qprob_lr = float(self.q_ens["lr"].predict_proba(Xq)[0, 1])
+            qprob_gb = float(self.q_ens["gb"].predict_proba(Xq)[0, 1])
+            w_lr = float(self.q_ens.get("weights", {}).get("lr", 0.5))
+            w_gbc = float(self.q_ens.get("weights", {}).get("gb", 0.5))
+            qprob_cal = w_lr * qprob_lr + w_gbc * qprob_gb
 
         # 局部置换敏感度（Top 特征在样本中改为训练中位数时集成预测的变化）
         base_pred = p_ens
@@ -165,8 +190,8 @@ class InferenceEngine:
             Xp = Xrow.copy()
             Xp.loc[:, f] = float(self.feat_median.get(f, 0.0))
             ph = float(self._deploy(self.huber, Xp[self.huber["features"]].values)[0]) if f in self.huber["features"] else p_huber
-            pg = float(self._deploy(self.gbr, Xp[self.gbr["features"]].values)[0])
-            contrib[f] = base_pred - (0.6 * ph + 0.4 * pg)
+            pg = float(self._deploy(self.gbr, Xp[self.gbr["features"]].values)[0]) if f in self.gbr["features"] else p_gbr
+            contrib[f] = base_pred - (self.w_ph * ph + self.w_gb * pg)
 
         # PGAP-Net 5 折集成推理
         pgap_mu, pgap_alpha, pgap_q = float("nan"), None, float("nan")
@@ -189,30 +214,42 @@ class InferenceEngine:
                         logits, qlogit, alpha = model(torch.tensor(xn), torch.tensor(cn))
                         # 模型内池化用原始（未标准化）物理力，这里用 force_phys 重算以保持一致
                         mu_i = float((alpha * torch.tensor(fp)).sum(dim=1).item())
-                        mus.append(mu_i); alphas.append(alpha.numpy()[0]); qs.append(float(torch.sigmoid(qlogit).item()))
+                        ca = float(ck.get("cal_a", 1.0))
+                        cb = float(ck.get("cal_b", 0.0))
+                        ql_i = float(qlogit.item()) * ca + cb
+                        qp_i = float(1.0 / (1.0 + np.exp(-np.clip(ql_i, -20.0, 20.0))))
+                        mus.append(mu_i); alphas.append(alpha.numpy()[0]); qs.append(qp_i)
             else:
                 for sess, nm in self.pgap_onnx:
                     xm = np.array(nm["x_mean"], dtype=np.float32)[None, :, None]
                     xs = np.array(nm["x_std"], dtype=np.float32)[None, :, None]
                     cm = np.array(nm["c_mean"], dtype=np.float32)[None, :]
                     cs = np.array(nm["c_std"], dtype=np.float32)[None, :]
+                    ca = float(nm.get("cal_a", 1.0))
+                    cb = float(nm.get("cal_b", 0.0))
                     xn = np.clip((x - xm) / xs, -6, 6).astype(np.float32)
                     cn = np.clip((ctx - cm) / cs, -6, 6).astype(np.float32)
                     a2, q2 = sess.run(["alpha", "qlogit"], {"x": xn, "ctx": cn})
                     a2 = np.asarray(a2, dtype=np.float32)
                     mu_i = float((a2 * fp).sum())
+                    ql_i = float(np.asarray(q2).ravel()[0]) * ca + cb
                     mus.append(mu_i); alphas.append(a2[0])
-                    qs.append(float(1.0 / (1.0 + np.exp(-float(np.asarray(q2).ravel()[0])))))
+                    qs.append(float(1.0 / (1.0 + np.exp(-np.clip(ql_i, -20.0, 20.0)))))
             pgap_mu = float(np.mean(mus))
             pgap_alpha = np.mean(alphas, axis=0)
             pgap_q = float(np.mean(qs))
 
+        # 校准质量风险：以 E5 最优校准集成（LR+GBDT，AUC 0.774）为主，辅以校准后的 PGAP 质量头
+        q_final = (0.75 * qprob_cal + 0.25 * pgap_q) if np.isfinite(pgap_q) else qprob_cal
         out = {
             "baseline": b, "dt": dt, "duration": float(scal["duration_s"]), "n_points": int(scal["n_points"]),
             "window": win, "alpha": pgap_alpha, "force_phys": win["force"],
             "pred_huber": p_huber, "pred_gbr": p_gbr, "pred_rf": p_rf, "pred_ensemble": p_ens,
-            "pred_pgap": pgap_mu, "quality_prob_rf": qprob_rf, "quality_prob_pgap": pgap_q,
-            "quality_prob": float(0.5 * qprob_rf + 0.5 * (pgap_q if np.isfinite(pgap_q) else qprob_rf)),
+            "pred_pgap": pgap_mu,
+            "quality_prob_rf": qprob_rf, "quality_prob_lr": qprob_lr, "quality_prob_gb": qprob_gb,
+            "quality_prob_cal": qprob_cal, "quality_prob_pgap": pgap_q,
+            "quality_prob": float(q_final),
+            "weights": {"physics_huber": self.w_ph, "gbr_huber": self.w_gb},
             "features": fdict, "contrib": contrib,
         }
         return out

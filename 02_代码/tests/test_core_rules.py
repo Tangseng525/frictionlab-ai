@@ -27,10 +27,25 @@ def test_uncertainty_interval_sane():
     assert ci["level"] == 0.90
     assert 0.0 <= ci["lo"] <= ci["mu"] <= ci["hi"]
     assert ci["sigma"] > 0.03  # 由分组 OOF 残差主导
-    assert "近似" in ci["note"]
+    assert "共形" in ci["note"] and "覆盖率" in ci["note"]
+    assert ci.get("half_width", 0.0) > 0.0
+    assert ci.get("empirical_coverage", 0.0) >= 0.85
+    assert "Conformal" in ci.get("method", "")
     ci_lowq = uncertainty_interval(res, qprob=0.05)
     ci_highq = uncertainty_interval(res, qprob=0.95)
     assert ci_highq["sigma"] >= ci_lowq["sigma"]
+
+
+def test_ensemble_weights_json_valid():
+    import json
+    from core.paths import MODELS
+    wpath = MODELS / "ensemble_weights.json"
+    assert wpath.exists()
+    data = json.loads(wpath.read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    weights = data.get("weights", data)
+    assert isinstance(weights, dict) and len(weights) >= 2
+    assert abs(sum(float(v) for v in weights.values()) - 1.0) < 1e-6
 
 
 def test_ood_check_known_vs_upload():

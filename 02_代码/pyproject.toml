@@ -1,6 +1,6 @@
 [project]
 name = "frictionlab-ai"
-version = "2.1.0"
+version = "3.0.0"
 description = "FrictionLab AI: ice-metal friction coefficient prediction, signal quality assessment and CSV-driven 3D reconstruction"
 requires-python = ">=3.10"
 

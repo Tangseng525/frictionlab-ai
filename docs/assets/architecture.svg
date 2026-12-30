@@ -1,99 +1,72 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="620" viewBox="0 0 1400 620" role="img" aria-label="FrictionLab AI 系统架构图">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 360" width="1160" height="360" font-family="Microsoft YaHei, Segoe UI, sans-serif">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#07141F"/>
-      <stop offset="1" stop-color="#0C2238"/>
+      <stop offset="0%" stop-color="#050812"/>
+      <stop offset="55%" stop-color="#0A1426"/>
+      <stop offset="100%" stop-color="#06101F"/>
     </linearGradient>
-    <radialGradient id="glowCyan" cx="0.86" cy="0.08" r="0.55">
-      <stop offset="0" stop-color="#22B8D4" stop-opacity="0.32"/>
-      <stop offset="1" stop-color="#22B8D4" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="glowAmber" cx="0.10" cy="0.95" r="0.5">
-      <stop offset="0" stop-color="#D98A1E" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#D98A1E" stop-opacity="0"/>
-    </radialGradient>
-    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000000" flood-opacity="0.35"/>
-    </filter>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="#5ED3EA"/>
+    <linearGradient id="cyanBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#22D3EE"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#22D3EE"/>
     </marker>
   </defs>
-  <rect width="1400" height="620" rx="28" fill="url(#bg)"/>
-  <rect width="1400" height="620" rx="28" fill="url(#glowCyan)"/>
-  <rect width="1400" height="620" rx="28" fill="url(#glowAmber)"/>
-  <g font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC','Segoe UI',sans-serif">
-    <rect x="48" y="42" width="12" height="12" rx="2" fill="#22B8D4"/>
-    <text x="72" y="55" fill="#7ADDF2" font-size="15" font-weight="700" letter-spacing="1.5">FRICTIONLAB AI · 系统架构</text>
-    <text x="48" y="94" fill="#FFFFFF" font-size="30" font-weight="700">一条多通道 CSV → 物理特征、稳态注意力与可解释规则 → 四类研究可用结果</text>
+  <rect width="1160" height="360" rx="18" fill="url(#bg)"/>
+  <rect x="0" y="0" width="1160" height="4" rx="2" fill="url(#cyanBar)"/>
+  <text x="40" y="42" fill="#22D3EE" font-size="13" font-weight="700" letter-spacing="1.6">FRICTIONLAB AI v3.0 · END-TO-END ARCHITECTURE</text>
+  <text x="40" y="70" fill="#F1F7FD" font-size="22" font-weight="700">物理先验集成 · PGAP-Net v3 · Mondrian 共形校准 · Aurora Telemetry Studio</text>
 
-    <!-- 输入 -->
-    <rect x="48" y="132" width="252" height="358" rx="20" fill="#0B2338" stroke="#2B4B66"/>
-    <rect x="70" y="154" width="74" height="26" rx="13" fill="#1F5E7C"/>
-    <text x="107" y="172" text-anchor="middle" fill="#B8EEFB" font-size="12" font-weight="700">INPUT</text>
-    <text x="70" y="216" fill="#FFFFFF" font-size="24" font-weight="700">多通道力传感器 CSV</text>
-    <text x="70" y="258" fill="#C2D6E6" font-size="15">力 F（N） · 三轴加速度</text>
-    <text x="70" y="286" fill="#C2D6E6" font-size="15">三轴角速度 · 温度（°C）</text>
-    <text x="70" y="314" fill="#C2D6E6" font-size="15">时间（s）· 408 条原始记录</text>
-    <line x1="70" y1="342" x2="278" y2="342" stroke="#2B4B66"/>
-    <text x="70" y="374" fill="#7ADDF2" font-size="15" font-weight="700">96 维统计 / 形态 / 频域特征</text>
-    <text x="70" y="404" fill="#93AEC4" font-size="14">8 × 192 重采样时序张量</text>
-    <text x="70" y="432" fill="#93AEC4" font-size="14">SHA256 去重：408 → 229 条波形</text>
-    <text x="70" y="466" fill="#C2D6E6" font-size="13">同一份输入同时进入三路模型与规则</text>
+  <!-- 1. Input -->
+  <rect x="40" y="106" width="190" height="206" rx="14" fill="#0D1B33" stroke="#264060" stroke-width="1.5"/>
+  <rect x="40" y="106" width="190" height="5" rx="2" fill="#22D3EE"/>
+  <text x="60" y="138" fill="#22D3EE" font-size="11" font-weight="700">01 · INPUT DATA</text>
+  <text x="60" y="164" fill="#FFFFFF" font-size="17" font-weight="700">多通道 CSV</text>
+  <text x="60" y="194" fill="#B8CCE0" font-size="12.5">• 力 / 三轴加速度</text>
+  <text x="60" y="216" fill="#B8CCE0" font-size="12.5">• 三轴角速度 / 温度</text>
+  <text x="60" y="246" fill="#7DD3FC" font-size="12" font-weight="600">SHA256: 408 → 229 条</text>
+  <text x="60" y="268" fill="#94A3B8" font-size="11.5">96 维特征 + 8×192 张量</text>
+  <text x="60" y="290" fill="#94A3B8" font-size="11.5">统一 v5 核心标签</text>
 
-    <!-- 箭头 1 -->
-    <path d="M316 306 C 336 306, 342 306, 362 306" fill="none" stroke="#5ED3EA" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="230" y1="209" x2="268" y2="209" stroke="#22D3EE" stroke-width="2" marker-end="url(#arr)"/>
 
-    <!-- 模型三路 -->
-    <rect x="376" y="132" width="520" height="106" rx="16" fill="#10283F" stroke="#2B4B66" filter="url(#soft)"/>
-    <rect x="376" y="150" width="6" height="70" rx="3" fill="#22B8D4"/>
-    <text x="400" y="168" fill="#FFFFFF" font-size="19" font-weight="700">经典 / 物理集成</text>
-    <text x="400" y="198" fill="#C2D6E6" font-size="14">Physics-Huber（4 参数）+ GBR-Huber 残差校正 · 0.6 / 0.4 加权</text>
-    <text x="400" y="222" fill="#7ADDF2" font-size="14" font-weight="700">MAE 0.0289 · R² 0.631 ± 0.019</text>
-    <rect x="790" y="148" width="86" height="26" rx="13" fill="#123F58"/>
-    <text x="833" y="166" text-anchor="middle" fill="#B8EEFB" font-size="11" font-weight="700">最优读数</text>
+  <!-- 2. Models -->
+  <rect x="272" y="106" width="320" height="62" rx="12" fill="#0F2038" stroke="#0E7490" stroke-width="1.4"/>
+  <text x="292" y="131" fill="#FFFFFF" font-size="14" font-weight="700">主集成：0.4 PH + 0.6 GBR-力58</text>
+  <text x="292" y="153" fill="#7DD3FC" font-size="12">MAE 0.0284 ± 0.0004  ·  R² 0.634</text>
 
-    <rect x="376" y="258" width="520" height="106" rx="16" fill="#10283F" stroke="#2B4B66" filter="url(#soft)"/>
-    <rect x="376" y="276" width="6" height="70" rx="3" fill="#5ED3EA"/>
-    <text x="400" y="294" fill="#FFFFFF" font-size="19" font-weight="700">PGAP-Net 稳态注意力 + 质量多任务头</text>
-    <text x="400" y="324" fill="#C2D6E6" font-size="14">μ = Σ αₜ · (Fₜ − b) / N（无自由回归参数）· 5 折集成</text>
-    <text x="400" y="348" fill="#7ADDF2" font-size="14" font-weight="700">R² 0.402（Oracle 上界 0.686）· 注意力 IoU 0.284</text>
-    <rect x="790" y="274" width="86" height="26" rx="13" fill="#123F58"/>
-    <text x="833" y="292" text-anchor="middle" fill="#B8EEFB" font-size="11" font-weight="700">可解释</text>
+  <rect x="272" y="178" width="320" height="62" rx="12" fill="#0F2038" stroke="#D97706" stroke-width="1.4"/>
+  <text x="292" y="203" fill="#FFFFFF" font-size="14" font-weight="700">PGAP-Net v3（89.6k · ONNX 5折）</text>
+  <text x="292" y="225" fill="#FCD34D" font-size="12">MAE 0.0309 · R² 0.489（首超 RF）</text>
 
-    <rect x="376" y="384" width="520" height="106" rx="16" fill="#10283F" stroke="#2B4B66" filter="url(#soft)"/>
-    <rect x="376" y="402" width="6" height="70" rx="3" fill="#D98A1E"/>
-    <text x="400" y="420" fill="#FFFFFF" font-size="19" font-weight="700">可解释规则引擎</text>
-    <text x="400" y="450" fill="#C2D6E6" font-size="14">采样间隔 / 尖峰 / 平台波动 / 多段牵引 / 静息段不足</text>
-    <text x="400" y="474" fill="#FBD38A" font-size="14" font-weight="700">35% / 65% 质量阈值来源 · 自动诊断与 OOD 提示</text>
-    <rect x="790" y="400" width="86" height="26" rx="13" fill="#3A2A12"/>
-    <text x="833" y="418" text-anchor="middle" fill="#FBD38A" font-size="11" font-weight="700">可追溯</text>
+  <rect x="272" y="250" width="320" height="62" rx="12" fill="#0F2038" stroke="#4F46E5" stroke-width="1.4"/>
+  <text x="292" y="275" fill="#FFFFFF" font-size="14" font-weight="700">LR+GBDT 校准质量门（Platt）</text>
+  <text x="292" y="297" fill="#A5B4FC" font-size="12">ROC-AUC 0.774  ·  Accuracy 76.7%</text>
 
-    <!-- 箭头 2 -->
-    <path d="M906 306 C 926 306, 932 306, 952 306" fill="none" stroke="#5ED3EA" stroke-width="3" marker-end="url(#arrow)"/>
+  <line x1="592" y1="209" x2="630" y2="209" stroke="#22D3EE" stroke-width="2" marker-end="url(#arr)"/>
 
-    <!-- 输出 -->
-    <rect x="966" y="132" width="386" height="358" rx="20" fill="#10283F" stroke="#2B4B66" filter="url(#soft)"/>
-    <text x="990" y="164" fill="#93AEC4" font-size="13" font-weight="700" letter-spacing="1">OUTPUT · 四类研究可用结果</text>
-    <circle cx="1002" cy="202" r="6" fill="#22B8D4"/>
-    <text x="1020" y="208" fill="#FFFFFF" font-size="17" font-weight="700">可信 μ 读数 + 近似 90% 区间</text>
-    <text x="1020" y="232" fill="#C2D6E6" font-size="13">集成模型 + 4 个分量模型对照；OOD 提示</text>
-    <line x1="990" y1="254" x2="1328" y2="254" stroke="#2B4B66"/>
-    <circle cx="1002" cy="286" r="6" fill="#8EE6C8"/>
-    <text x="1020" y="292" fill="#FFFFFF" font-size="17" font-weight="700">质量风险与复核判定</text>
-    <text x="1020" y="316" fill="#C2D6E6" font-size="13">可用 / 建议复核 / 高风险 + 自动诊断建议</text>
-    <line x1="990" y1="338" x2="1328" y2="338" stroke="#2B4B66"/>
-    <circle cx="1002" cy="368" r="6" fill="#D98A1E"/>
-    <text x="1020" y="374" fill="#FFFFFF" font-size="17" font-weight="700">稳态注意力区间</text>
-    <text x="1020" y="398" fill="#C2D6E6" font-size="13">PGAP-Net 注意力曲线，解释模型看哪一段</text>
-    <line x1="990" y1="420" x2="1328" y2="420" stroke="#2B4B66"/>
-    <circle cx="1002" cy="450" r="6" fill="#5ED3EA"/>
-    <text x="1020" y="456" fill="#FFFFFF" font-size="17" font-weight="700">CSV 实时 3D 运动视口</text>
-    <text x="1020" y="480" fill="#C2D6E6" font-size="13">滑块位姿 / 稳态轨迹 / 倒影与辉光随文件更新</text>
+  <!-- 3. Calibration -->
+  <rect x="634" y="106" width="218" height="206" rx="14" fill="#0D1B33" stroke="#10B981" stroke-width="1.5"/>
+  <rect x="634" y="106" width="218" height="5" rx="2" fill="#10B981"/>
+  <text x="654" y="138" fill="#34D399" font-size="11" font-weight="700">03 · CALIBRATION</text>
+  <text x="654" y="164" fill="#FFFFFF" font-size="16" font-weight="700">Mondrian 共形层</text>
+  <text x="654" y="196" fill="#D1FAE5" font-size="12.5">目标覆盖率：90%</text>
+  <text x="654" y="222" fill="#34D399" font-size="13" font-weight="700">总体实测：90.7%</text>
+  <text x="654" y="246" fill="#94A3B8" font-size="11.5">可用层：90.7% (±0.0661)</text>
+  <text x="654" y="268" fill="#94A3B8" font-size="11.5">复核层：92.3% (±0.0753)</text>
+  <text x="654" y="292" fill="#94A3B8" font-size="11.5">OOD 提示 · core/rules.py</text>
 
-    <!-- 底部交付层 -->
-    <rect x="48" y="524" width="1304" height="58" rx="16" fill="#0B2338" stroke="#2B4B66"/>
-    <text x="76" y="560" fill="#FFFFFF" font-size="15" font-weight="700">交付形态</text>
-    <text x="170" y="560" fill="#C2D6E6" font-size="14">PyQt5 液态玻璃桌面工作台 · ONNX Runtime 无 PyTorch 兜底 · PyInstaller 独立 exe（389MB）· pytest 18 项 · GitHub Actions CI · Blender Cycles 离线素材</text>
-  </g>
+  <line x1="852" y1="209" x2="890" y2="209" stroke="#22D3EE" stroke-width="2" marker-end="url(#arr)"/>
+
+  <!-- 4. UI -->
+  <rect x="894" y="106" width="226" height="206" rx="14" fill="#0D1B33" stroke="#818CF8" stroke-width="1.5"/>
+  <rect x="894" y="106" width="226" height="5" rx="2" fill="#818CF8"/>
+  <text x="914" y="138" fill="#A5B4FC" font-size="11" font-weight="700">04 · DESKTOP STUDIO</text>
+  <text x="914" y="164" fill="#FFFFFF" font-size="16" font-weight="700">Aurora Telemetry</text>
+  <text x="914" y="196" fill="#E2E8F0" font-size="12.5">• 17 帧 Cycles 3D 舞台</text>
+  <text x="914" y="219" fill="#E2E8F0" font-size="12.5">• 共形游标尺 &amp; 三模态示波</text>
+  <text x="914" y="242" fill="#E2E8F0" font-size="12.5">• 批量风险-摩擦雷达图</text>
+  <text x="914" y="265" fill="#E2E8F0" font-size="12.5">• 离线 ONNX · JSON/CSV 导出</text>
+  <text x="914" y="292" fill="#34D399" font-size="11.5" font-weight="700">Windows Setup v3.0.0</text>
 </svg>

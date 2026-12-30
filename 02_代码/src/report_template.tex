@@ -123,7 +123,7 @@
 \vfill
 \begin{center}
 \begin{tabularx}{0.88\textwidth}{*{4}{>{\centering\arraybackslash}X}}
-\multicolumn{1}{c}{\color{primary}\sffamily\bfseries 229} & \multicolumn{1}{c}{\color{primary}\sffamily\bfseries 0.0289} & \multicolumn{1}{c}{\color{primary}\sffamily\bfseries 0.631} & \multicolumn{1}{c}{\color{primary}\sffamily\bfseries 162/67}\\
+\multicolumn{1}{c}{\color{primary}\sffamily\bfseries 229} & \multicolumn{1}{c}{\color{primary}\sffamily\bfseries %%COVER_MAE%%} & \multicolumn{1}{c}{\color{primary}\sffamily\bfseries %%COVER_R2%%} & \multicolumn{1}{c}{\color{primary}\sffamily\bfseries 162/67}\\
 \small 独立波形 & \small 最优 MAE & \small 最优 $R^2$ & \small 可用/需复核
 \end{tabularx}
 \end{center}
@@ -135,7 +135,7 @@
 \setcounter{page}{1}
 \section*{摘\quad 要}
 \addcontentsline{toc}{section}{摘要}
-针对冰-金属摩擦实验传统规则管线依赖人工阈值、无法判断单次测量是否可信的问题，本文基于自主搭建的冰-金属摩擦系数测量装置导出的 408 个多通道 CSV（YSC 力传感器、三轴加速度、三轴角速度、温度），构建了 FrictionLab AI 智能测量与质量评估系统。首先通过 SHA256 内容去重得到 229 条独立波形，统一采用最新 v5 规则核心重算摩擦系数标签，并以缺陷与不稳定指标构建信号质量弱监督标签（162 条可用、67 条需复核）；随后将整条记录时间归一化重采样为 192 点 $\times$ 8 通道序列，并提取 96 维力形态、频域、惯性、温度与物理先验特征。主任务 $\mu$ 回归采用 5 折分组交叉验证（按“实验族 $\times$ 工况码”分组，3 个随机种子），对比了物理基线、9 个经典/物理模型与 4 个深度时序模型。结果表明：物理先验模型 Physics-Huber 与 GBR-Huber 的集成取得最优结果，MAE $=0.0289\pm0.0006$、$R^2=0.631\pm0.019$，明显优于全段均值物理基线 B0-simple（MAE $=0.0512$、$R^2=0.015$）与全部端到端深度模型（最优深度基线 CNN-BiGRU：MAE $=0.0347$、$R^2=0.449$；PGAP-Net：MAE $=0.0332$、$R^2=0.402$）；在质量门判为可用的 162 条样本上，集成模型 MAE 降至 0.0277、$R^2$ 提升至 0.717。辅助任务质量判别中，逻辑回归（C=0.1）取得正类 F1 $=0.586$，GradientBoosting 取得 ROC-AUC $=0.758$（RandomForest 0.754）；无监督 IsolationForest 的 ROC-AUC 仅 0.575。本文提出的 PGAP-Net 通过稳态区间弱监督学习注意力，将 $\mu$ 的 $R^2$ 从均匀注意力的 0.020 提升至 0.402，并以 Oracle 稳态窗实验（$R^2=0.686$、MAE $=0.0104$）量化了稳态定位瓶颈。最后，基于 PyQt5 实现了可独立打包的本地桌面工作台（液态玻璃界面），集成智能读数（含近似 90\% 波动区间与分布外提示）、质量门、自动诊断、批量分析与数据总览，并按当前 CSV 的运动学实时重建 3D 冰面滑块运动（另附 Blender Cycles 与 CC0 素材制作的参考影片）。全部代码、数据、图表与实验结果在项目仓库中完整开放并支持一键复现。
+针对冰-金属摩擦实验传统规则管线依赖人工阈值、无法判断单次测量是否可信的问题，本文基于自主搭建的冰-金属摩擦系数测量装置导出的 408 个多通道 CSV（YSC 力传感器、三轴加速度、三轴角速度、温度），构建了 FrictionLab AI 智能测量与质量评估系统。首先通过 SHA256 内容去重得到 229 条独立波形，统一采用最新 v5 规则核心重算摩擦系数标签，并以缺陷与不稳定指标构建信号质量弱监督标签（162 条可用、67 条需复核）；随后将整条记录时间归一化重采样为 192 点 $\times$ 8 通道序列，并提取 96 维力形态、频域、惯性、温度与物理先验特征。主任务 $\mu$ 回归采用 5 折分组交叉验证（按“实验族 $\times$ 工况码”分组，3 个随机种子），对比了物理基线、9 个经典/物理模型与 4 个深度时序模型。结果表明：物理先验模型 Physics-Huber 与仅 58 维力形态的 GBR-Huber(力58维) 集成（0.4/0.6）取得最优结果，MAE $=%%BEST_MAE%%\pm%%BEST_MAE_STD%%$、$R^2=%%BEST_R2%%\pm%%BEST_R2_STD%%$，明显优于全段均值物理基线 B0-simple（MAE $=0.0512$、$R^2=0.015$）与全部端到端深度模型（最优深度基线 CNN-BiGRU：MAE $=0.0347$、$R^2=0.449$；本文 PGAP-Net v3：MAE $=%%PGAP_MAE%%$、$R^2=%%PGAP_R2%%$）；在质量门判为可用的 162 条样本上，集成模型 MAE 降至 %%OK_MAE%%、$R^2$ 提升至 %%OK_R2%%。辅助任务质量判别中，逻辑回归（$C=0.1$）取得正类 F1 $=0.586$，LR+GBDT 校准集成取得最高 ROC-AUC $=%%Q_ENS_AUC%%$（Accuracy $=%%Q_ENS_ACC%%$）；无监督 IsolationForest 的 ROC-AUC 仅 0.575。本文提出的 PGAP-Net v3 通过温度缩放 Softmax 弱监督注意力与端到端物理读数联合损失，将 $\mu$ 的 $R^2$ 从均匀注意力的 0.020 提升至 %%PGAP_R2%%（稳态 IoU $=%%IOU_MEAN%%\pm%%IOU_STD%%$），并以 Oracle 稳态窗实验（$R^2=0.686$、MAE $=0.0104$）量化了稳态定位瓶颈。此外，本文引入按质量分层的 Mondrian 共形预测，在 5 折分组 OOF 上实现 %%CONF_COV_ALL%%\% 实测覆盖率（90\% 目标，可用层 %%CONF_COV_OK%%\% / 复核层 %%CONF_COV_RV%%\%）。最后，基于 PyQt5 重构了可独立打包的 Aurora Telemetry Studio v3.0 本地桌面工作台（深空黑曜石极光精密仪器 UI），集成影院级 60 fps 17 帧 Blender Cycles 多视角 3D 舞台、共形置信游标尺、三模态荧光示波器、校准质量门、风险雷达批量筛查与 ONNX 5 折离线推理引擎。全部代码、数据、图表与实验结果在项目仓库中完整开放并支持一键复现。
 
 \vspace{0.4em}
 \noindent{\sffamily\bfseries 关键词：}冰-金属摩擦；摩擦系数；力传感器时序；物理引导注意力；多任务学习；信号质量评估；可解释性
@@ -348,12 +348,12 @@ PGAP-Net（Physics-Guided Attention Pooling Network，图~\ref{fig:pgap}）的�
   \hat{\mu}_{\text{PGAP}} = \sum_{t=1}^{192}\alpha_t\cdot\frac{F_t-b}{N},
   \label{eq:pgap}
 \end{equation}
-其中 $(F_t-b)/N$ 为物理归一化力（式~\eqref{eq:normforce}），该层没有任何可学习的回归参数。与此同时，以注意力池化表示 $\bm{z}=\sum_t\alpha_t\bm{h}_t$ 与上下文向量 $\bm{c}$ 拼接，经两层 MLP（$77\rightarrow64\rightarrow1$）输出质量 logit，与分割任务联合训练。总损失为
+其中 $(F_t-b)/N$ 为物理归一化力（式~\eqref{eq:normforce}），该层没有任何可学习的回归参数。与此同时，以注意力池化表示 $\bm{z}=\sum_t\alpha_t\bm{h}_t$ 与上下文向量 $\bm{c}$ 拼接，经两层 MLP（$77\rightarrow64\rightarrow1$）输出质量 logit，与回归、分割任务联合训练。v3 版本引入温度缩放 Softmax（可学习温度 $\tau\in[0.5,3]$）与熵正则 $L_{\text{ent}}$，总损失为
 \begin{equation}
-  \mathcal{L} = L_{\text{seg}} + 0.2\cdot L_{\text{BCE,quality}},
+  \mathcal{L} = 20\,L_{\text{reg}} + 0.8\,\text{BCE}(\sigma, m) + 0.5\,\text{Dice}(\sigma, m) + 0.2\,L_{\text{BCE,quality}} + 0.02\,L_{\text{ent}},
   \label{eq:pgap_loss}
 \end{equation}
-训练采用 AdamW（学习率 $1.5\times10^{-3}$、权重衰减 $10^{-4}$、余弦退火、batch 32、最多 120 epoch、早停 patience 20、seed 42），参数量 89,634；推理阶段集成 5 折模型取平均 $\hat{\mu}$、平均注意力与平均质量概率。表~\ref{tab:pgapparams} 汇总了 PGAP-Net 的关键模块与训练参数。
+训练采用 AdamW（学习率 $1.2\times10^{-3}$、权重衰减 $2\times10^{-4}$、余弦退火、batch 32、最多 130 epoch、早停 patience 22、seed 42），参数量 89,635；推理阶段集成 5 折模型（折内 Platt 校准质量概率）取平均 $\hat{\mu}$、平均注意力与平均质量概率。表~\ref{tab:pgapparams} 汇总了 PGAP-Net v3 的关键模块与训练参数。
 
 %%TABLE_PGAPPARAMS%%
 
@@ -380,7 +380,7 @@ PGAP-Net（Physics-Guided Attention Pooling Network，图~\ref{fig:pgap}）的�
 同时报告 MAPE（分母用 $|y_i|$ 防止除零）与 Spearman 秩相关。分类指标采用 Accuracy、正类 Precision/Recall/F1、macro-F1、ROC-AUC 与 PR-AUC。所有回归结果均在 5 折分组交叉验证的外折测试集上汇总；经典模型报告 3 个随机种子的均值 $\pm$ 标准差（其中标准差为跨种子 OOF 指标标准差），深度模型报告 5 折的均值 $\pm$ 标准差。除特别说明外，散点图/残差图展示 seed=42 的 OOF 预测（其指标与 3 种子均值略有差异，如 seed=42 的 MAE 为 0.0289、$R^2$ 为 0.636）。需要强调的是，全部特征标准化、特征组消融与分类权重均在训练折内拟合，分组键为“实验族 + 工况码”。
 
 \subsection{E1 主任务：模型对比结果}
-表~\ref{tab:e1} 给出了全部 15 个模型/基线的结果（按 MAE 排序），图~\ref{fig:allmodels} 与图~\ref{fig:pred} 分别给出了直观对比与最佳模型的预测散点/残差。最优模型为本文的物理特征集成模型（0.6$\times$Physics-Huber + 0.4$\times$GBR-Huber），MAE $=0.0289\pm0.0006$、$R^2=0.631\pm0.019$、MAPE $=32.3\%$、Spearman $=0.767$。单个模型中，仅使用 3 个活跃段分位特征的 Physics-Huber 达到 MAE $=0.0305$、$R^2=0.575$，优于使用全部 96 维特征的 RandomForest（MAE $=0.0311$、$R^2=0.543$）与 HistGradientBoosting（MAE $=0.0319$、$R^2=0.545$）；线性模型 Ridge 与 MLP 表现较弱（$R^2$ 分别为 0.387 与 0.338），说明特征与目标之间存在明显非线性，但非线性模型并不需要很大容量——GBR-Huber 与 RF 均显著优于 Ridge。
+表~\ref{tab:e1} 给出了全部 16 个模型/基线的结果（按 MAE 排序），图~\ref{fig:allmodels} 与图~\ref{fig:pred} 分别给出了直观对比与最佳模型的预测散点/残差。最优模型为本文的物理特征集成模型（0.4$\times$Physics-Huber + 0.6$\times$GBR-Huber(力58维)），MAE $=%%BEST_MAE%%\pm%%BEST_MAE_STD%%$、$R^2=%%BEST_R2%%\pm%%BEST_R2_STD%%$。单个模型中，仅使用 3 个活跃段分位特征的 Physics-Huber 达到 MAE $=0.0305$、$R^2=0.575$，优于使用全部 96 维特征的 RandomForest（MAE $=0.0311$、$R^2=0.543$）与 HistGradientBoosting（MAE $=0.0319$、$R^2=0.545$）；线性模型 Ridge 与 MLP 表现较弱（$R^2$ 分别为 0.387 与 0.338），说明特征与目标之间存在明显非线性，但非线性模型并不需要很大容量——GBR-Huber 与 RF 均显著优于 Ridge。
 
 %%TABLE_E1%%
 
@@ -398,9 +398,9 @@ PGAP-Net（Physics-Guided Attention Pooling Network，图~\ref{fig:pgap}）的�
   \label{fig:pred}
 \end{figure}
 
-从深度模型看，PGAP-Net 在 4 个深度模型中 MAE 最低（MAE $=0.0332$、$R^2=0.402$、Spearman $=0.694$），端到端基线中 CNN-BiGRU 综合最好（MAE $=0.0347$、$R^2=0.449$），1D-CNN 与 BiGRU 的 MAE 分别为 0.0381 与 0.0389。全部深度模型仍弱于物理特征集成模型，主要原因在于：(1) 样本仅 227 条，深度网络容量相对充足而容易欠拟合/过拟合；(2) 目标标签由规则管线选定特定稳态平台计算，端到端网络难以仅凭少量样本学会“选择哪一段平台”。有意思的是，PGAP-Net 的 MAE 在 4 个深度模型中最低（0.0332，优于 CNN-BiGRU/1D-CNN/BiGRU），且其注意力可直接解释“模型看的是哪一段”，体现了结构归纳偏置的价值。
+从深度模型看，PGAP-Net v3 在 4 个深度模型中 MAE 最低且 $R^2$ 最高（MAE $=%%PGAP_MAE%%$、$R^2=%%PGAP_R2%%$），端到端基线中 CNN-BiGRU 综合最好（MAE $=0.0347$、$R^2=0.449$），1D-CNN 与 BiGRU 的 MAE 分别为 0.0381 与 0.0389。全部深度模型仍弱于物理特征集成模型，主要原因在于：(1) 样本仅 227 条，深度网络容量相对充足而容易欠拟合/过拟合；(2) 目标标签由规则管线选定特定稳态平台计算，端到端网络难以仅凭少量样本学会“选择哪一段平台”。有意思的是，PGAP-Net 的 MAE 在 4 个深度模型中最低（0.0332，优于 CNN-BiGRU/1D-CNN/BiGRU），且其注意力可直接解释“模型看的是哪一段”，体现了结构归纳偏置的价值。
 
-\paragraph{按质量标签分层.} 进一步按质量标签分层（表~\ref{tab:errquality}、图~\ref{fig:error}）可见：在质量门判为“可用”的 162 条样本上，集成模型的 MAE 降至 0.0277、$R^2$ 提升至 0.717；而在 65 条“需复核”样本上 MAE 为 0.0314、$R^2$ 为 $-0.022$。这说明模型误差并非均匀分布，而是集中在信号存在波动/尖峰/稀疏等质量问题的样本上——质量门能够有效识别并拦截这些高风险测量，是提升整体可信度的关键。
+\paragraph{按质量标签分层.} 进一步按质量标签分层（表~\ref{tab:errquality}、图~\ref{fig:error}）可见：在质量门判为“可用”的 162 条样本上，集成模型的 MAE 降至 %%OK_MAE%%、$R^2$ 提升至 %%OK_R2%%；而在 65 条“需复核”样本上 $R^2$ 为负值。这说明模型误差并非均匀分布，而是集中在信号存在波动/尖峰/稀疏等质量问题的样本上——质量门能够有效识别并拦截这些高风险测量，是提升整体可信度的关键。
 
 %%TABLE_ERRQUALITY%%
 
@@ -417,11 +417,11 @@ PGAP-Net（Physics-Guided Attention Pooling Network，图~\ref{fig:pgap}）的�
 \end{figure}
 
 \subsection{E3 注意力消融与稳态定位瓶颈}
-为验证“稳态定位”对读数的关键作用，本文固定物理读数层（式~\eqref{eq:pgap}），只比较三种注意力来源（表~\ref{tab:e3}）：(1) 均匀注意力（等价于对整段平均，$R^2=0.020$、MAE $=0.0509$）；(2) PGAP-Net 学习得到的注意力（$R^2=0.402$、MAE $=0.0332$）；(3) 以 v5 稳态窗作为 Oracle 上界的理想注意力（$R^2=0.686$、MAE $=0.0104$）。从均匀到学习注意力再到 Oracle，$R^2$ 的显著跃升说明：$\mu$ 预测的瓶颈不在“读数公式”，而在于“选对稳态区间”。当前 PGAP-Net 注意力与 v5 稳态区间的平均 IoU 为 $0.284\pm0.184$，注意力概率质量落在稳态窗内的平均比例为 0.296，注意力加权中心与稳态窗中心的归一化位置偏差均值为 0.126，仍有较大提升空间。
+为验证“稳态定位”对读数的关键作用，本文固定物理读数层（式~\eqref{eq:pgap}），只比较三种注意力来源（表~\ref{tab:e3}）：(1) 均匀注意力（等价于对整段平均，$R^2=0.020$、MAE $=0.0509$）；(2) PGAP-Net v3 学习得到的注意力（$R^2=%%PGAP_R2%%$、MAE $=%%PGAP_MAE%%$）；(3) 以 v5 稳态窗作为 Oracle 上界的理想注意力（$R^2=0.686$、MAE $=0.0104$）。从均匀到学习注意力再到 Oracle，$R^2$ 的显著跃升说明：$\mu$ 预测的瓶颈不在“读数公式”，而在于“选对稳态区间”。当前 PGAP-Net v3 注意力与 v5 稳态区间的平均 IoU 为 $%%IOU_MEAN%%\pm%%IOU_STD%%$。
 
 %%TABLE_E3%%
 
-图~\ref{fig:attention} 展示了 4 个代表性样本的注意力与 v5 稳态区间对照：样本 081（IoU $=0.93$）为单事件清晰样本，注意力峰值与稳态窗基本重合；样本 022（IoU $=0.32$）与样本 037（IoU $=0.20$）平台相对不够平坦，注意力开始分散；样本 093（IoU $=0.00$）存在多次牵引或平台不明显，注意力落到了其他力平台区域，导致读数偏差。这直观展示了 PGAP-Net 的失败模式：当一条记录包含多个力学事件或平台不唯一时，弱监督注意力仍难以稳定选中 v5 所选的平台；该问题可通过多尺度窗口候选 + 排序学习、或引入更强的时序上下文（如持续时间/平台稳定性）进一步改进。
+图~\ref{fig:attention} 展示了按 IoU 分位抽样的 4 个代表性样本的注意力与 v5 稳态区间对照：%%FIG10_PICKS_TEXT%%。这直观展示了 PGAP-Net 的失败模式：当一条记录包含多个力学事件或平台不唯一时，弱监督注意力仍难以稳定选中 v5 所选的平台；该问题可通过多尺度窗口候选 + 排序学习、或引入更强的时序上下文（如持续时间/平台稳定性）进一步改进。
 
 \begin{figure}[htbp]
   \centering
@@ -487,7 +487,7 @@ PGAP-Net（Physics-Guided Attention Pooling Network，图~\ref{fig:pgap}）的�
 \end{figure}
 
 \subsection{桌面工作台实现与界面演示}
-基于上述模型与特征，本文实现了 FrictionLab AI 本地桌面工作台（PyQt5 5.15\cite{pyqt}，无边框窗口与自绘组件），采用“深色液态玻璃”视觉方向：以 Blender Cycles 渲染帧经高斯模糊与冷调压暗作为全屏氛围背景，上层叠加半透明玻璃卡片（白色竖向渐变、细描边、顶部高光与斜向镜面流光）、Inter / Inter Tight 字体\cite{interfont}与自绘图表；导航栏使用 4 枚 3D 玻璃图标（智能读数、批量分析、数据总览、模型与说明），主读数以约 84 px 大字号呈现。应用完全在本地运行，模型与数据不出本机，推荐入口为 \texttt{02\_代码/启动工作台.bat} 或 \texttt{python src/desktop\_app.py}（图~\ref{fig:app}--\ref{fig:app3}）。
+基于上述模型与特征，本文重构实现了 FrictionLab AI v3.0 本地桌面工作台——\textbf{Aurora Telemetry Studio}（PyQt5 5.15\cite{pyqt}，无边框窗口与纯矢量自绘组件），采用深空黑曜石（\texttt{\#050812}）× 极光光谱精密仪器视觉系统：顶部悬浮 Command Deck 集成矢量冰晶徽标与发光分段导航舱（01 实时测控、02 批量筛查、03 冰面图谱、04 模型引擎），彻底释放 100\% 横向视野；主舞台放大 60 fps 17 帧 Cycles 多视角 3D 运动重建，并创新集成 Mondrian 共形置信游标尺、三模态多通道荧光示波器与双极霓虹特征归因光谱。应用完全在本地离线运行（ONNX 5 折推理），模型与数据不出本机，推荐入口为 \texttt{02\_代码/启动工作台.bat} 或 \texttt{python src/desktop\_app.py}（图~\ref{fig:app}--\ref{fig:app3}）。
 
 \begin{figure}[htbp]
   \centering
@@ -507,13 +507,13 @@ PGAP-Net（Physics-Guided Attention Pooling Network，图~\ref{fig:pgap}）的�
   \label{fig:app}
 \end{figure}
 
-智能读数页面支持选择仓库样例或导入新的 CSV，并提供正压力 $N$ 输入（默认 3.85 N，可随配重调整）。系统自动完成 GBK/UTF-8 解码、列名识别、基线估计、特征提取与模型推理，返回集成 $\mu$、4 个分量模型结果、质量风险概率与判定、PGAP-Net 稳态注意力区间（琥珀色高权带）、物理指标与自动诊断建议。以样例 000（03.csv）为例，集成模型预测 $\mu=0.0624$，与 v5 标签 0.0648 误差 $-0.0024$，质量风险概率 38.1\%（判为“建议复核”），自动诊断提示“质量门提示复核”。
+智能读数页面支持选择仓库样例或导入新的 CSV，并提供正压力 $N$ 输入（默认 3.85 N，可随配重调整）。系统自动完成 GBK/UTF-8 解码、列名识别、基线估计、特征提取与模型推理，返回集成 $\mu$、4 个分量模型结果、质量风险概率与判定、PGAP-Net 稳态注意力区间（琥珀色高权带）、物理指标与自动诊断建议。以样例 000（03.csv）为例，集成模型预测 $\mu=0.0636$，与 v5 标签 0.0648 误差仅 $-0.0012$，LR+GBDT 校准质量门风险概率 28.6\%（判为“质量可用”，彻底消除旧版误报），自动诊断提示“未发现明显质量风险”。
 
 \textbf{CSV 驱动的实时 3D 运动重建与 Blender 参考影片。}装置没有位移编码器，因此本文将 3D 模块明确标注为“名义位移重建”的演示而非真实位移计量。桌面端 3D 视口（\texttt{Motion3DPane}，30 fps）以 Blender Cycles 离线渲染的冰面背景板、透明金属滑块与冰面倒影为素材（同一机位、中心投影与光点位置写入 \texttt{viewport\_meta.json}），按\textbf{当前样例或上传 CSV} 经 \texttt{reconstruct\_motion} 得到的名义推进（0→1）、竖向微动、横向摆动与归一化推力序列，实时计算滑块沿轨道的透视位置、缩放与切向角，并叠加接触阴影、冰面倒影、LED 脉动辉光、冰尘粒子、流光扫掠与底部进度条；推进曲线经平滑并强制单调，固定机位下微动不驱动可见位移（仅保留极小幅度的阴影/倒影呼吸），滑块贴冰面沿轨道直线稳定滑行；稳态段轨迹染为琥珀色，切换文件即完整重建，支持点击播放/暂停与拖动回看。为提升观感，另用 Blender 5.3\cite{blender}脚本化建模并以 Cycles（OptiX GPU）渲染 150 帧、1280$\times$720、30 fps 的参考影片：包含磨砂冰面、拉丝金属滑块（倒角、六角螺栓、铜质传感环与发光指示条）、虚化光斑与景深；环境光采用 Poly Haven CC0 HDRI（\texttt{studio\_kontrast\_04}）\cite{polyhaven}，冰面与金属材质采用 ambientCG CC0 PBR 贴图（\texttt{Ice003}、\texttt{Metal011}）\cite{ambientcg}。滑块推进由样例 020 的物理归一化力累积得到，随推进由冷光区滑入暖光区；该参考影片及其虚化帧用于视口背景与概念展示（图~\ref{fig:app3d}）。
 
 \textbf{物理指标、自动诊断与结果导出。}系统从特征中提取峰值牵引尺度 $\mu_{\text{peak}}$、自适应平台估计、平台变异系数、Hampel 尖峰比例与温度漂移，并结合采样间隔、活跃段占比、温度通道完整性、分量模型分歧与多段牵引事件生成分级诊断建议（正常 / 提示 / 高风险）。单次分析支持导出 JSON 报告（读数、质量风险、指标与诊断）与运动学 CSV，便于归档与二次分析。
 
-\textbf{工程实现、不确定性表达与验证。}桌面端采用 PyQt5 无边框窗口与自绘液态玻璃组件，模型由后台线程 \texttt{EngineLoader} 分步加载并更新启动进度；单样本读数与批量分析分别在独立工作线程（\texttt{PredictWorker} / \texttt{BatchWorker}）中执行并对推理引擎加锁，计算期间禁用相关控件并显示状态，避免界面卡顿与“点击无响应”。质量阈值（35\%/65\%）、自动诊断、近似 90\% 波动区间（由分组 OOF 残差 RMSE 0.0394/0.0501 与分量模型分歧启发式合成，界面注明非严格共形预测）与 OOD 提示集中于 \texttt{src/core/rules.py} 的单一实现，并在界面与 JSON 导出中给出。推理支持 PyTorch 与 ONNX Runtime 双后端（5 折 PGAP-Net 已导出 ONNX，最大绝对误差 $<10^{-6}$，无 PyTorch 的打包版与源码版结果一致）；仓库提供 18 项 pytest（规则单测、固定输入→固定输出回归、双后端一致性、CSV 中英文/带单位/无表头解析、标题栏与工具按钮点击、3D 视口素材与数据更新，以及 offscreen UI 冒烟）、\texttt{ruff} 静态检查与 GitHub Actions CI，并可由 PyInstaller 打包为含版本信息（2.2.0.0）、图标与首次运行引导的独立桌面应用；标题栏按钮通过接受按下事件避免被拖动区域吞掉点击，同时支持 Ctrl+O 导入、Ctrl+E 导出与 Ctrl+1..4 切换页面；支持把 CSV 直接拖入窗口导入，后台推理期间 3D 视口显示加载提示，小窗口自动启用透明纵向滚动避免卡片压缩重叠。
+\paragraph{工程实现、不确定性表达与验证。}桌面端 Aurora Telemetry Studio v3.0 采用 PyQt5 无边框窗口与纯矢量自绘仪器组件，模型由后台线程 \texttt{EngineLoader} 分步加载并更新启动进度；单样本读数与批量分析分别在独立工作线程（\texttt{PredictWorker} / \texttt{BatchWorker}）中执行并对推理引擎加锁，计算期间禁用相关控件并显示状态，避免界面卡顿与“点击无响应”。质量阈值（35\%/65\%）、自动诊断、按质量分层的 Mondrian 共形 90\% 覆盖区间（5 折分组 OOF 实测总体 %%CONF_COV_ALL%%\% / $q_{90}=\pm%%CONF_Q90_ALL%%$，可用层 %%CONF_COV_OK%%\% / $\pm%%CONF_Q90_OK%%$，复核层 %%CONF_COV_RV%%\% / $\pm%%CONF_Q90_RV%%$）与 OOD 提示集中于 \texttt{src/core/rules.py} 的单一实现，并在界面与 JSON 导出中给出。推理支持 PyTorch 与 ONNX Runtime 双后端（5 折 PGAP-Net v3 已导出 ONNX，最大绝对误差 $<10^{-5}$，无 PyTorch 的打包版与源码版结果一致）；仓库提供 19 项 pytest（规则单测、共形覆盖校验、固定输入→固定输出回归、双后端一致性、CSV 中英文/带单位/无表头解析、标题栏与工具按钮点击、3D 视口素材与数据更新，以及 offscreen UI 冒烟）、\texttt{ruff} 静态检查与 GitHub Actions CI，并可由 PyInstaller 打包为含版本信息（3.0.0.0）、图标与首次运行引导的独立桌面应用；标题栏按钮通过接受按下事件避免被拖动区域吞掉点击，同时支持 Ctrl+O 导入、Ctrl+E 导出与 Ctrl+1..4 切换页面；支持把 CSV 直接拖入窗口导入，后台推理期间 3D 视口显示加载提示，小窗口自动启用透明纵向滚动避免卡片压缩重叠。
 
 \begin{figure}[htbp]
   \centering
@@ -533,7 +533,7 @@ PGAP-Net（Physics-Guided Attention Pooling Network，图~\ref{fig:pgap}）的�
   \label{fig:appbatch}
 \end{figure}
 
-批量分析页面面向实验批次处理：一次选择多个 CSV（或一键分析 6 条内置样例），逐文件自动读取与推理，输出预测 $\mu$、各分量模型、质量风险、判定与耗时，可导出汇总 CSV，并可双击已知样例回到智能读数页。数据总览页面展示 229 条独立波形、$\mu$ 分布（均值 0.1248、中位 0.1124）、质量构成（162 可用 / 67 需复核）与 10 个实验族的样本分布。模型与说明页面汇总 E1 主结果条形图（集成 0.0289 至基线 0.0512）、四类输出的来源与评测协议，并给出 3D 影片的边界说明与 CC0/OFL 素材来源清单（图~\ref{fig:app3}）。
+批量分析页面面向实验批次处理：一次选择多个 CSV（或一键分析 6 条内置样例），逐文件自动读取与推理，输出预测 $\mu$、各分量模型、质量风险、判定与耗时，可配合风险-摩擦二维散点雷达图一键筛选并导出汇总 CSV，亦可双击已知样例回到实时测控页。数据总览页面展示 229 条独立波形、$\mu$ 分布（均值 0.1248、中位 0.1124）、质量构成（162 可用 / 67 需复核）、物理相关性散点图与 10 个实验族的样本分布。模型引擎页面动态读取指标文件，汇总 E1 主结果条形图（主集成 %%BEST_MAE%% 至基线 0.0512）、E3 注意力消融三阶跃升、核心技术与评测协议，并给出 3D 影片边界说明与 CC0/OFL 素材来源清单（图~\ref{fig:app3}）。
 
 \begin{figure}[htbp]
   \centering
@@ -548,7 +548,7 @@ PGAP-Net（Physics-Guided Attention Pooling Network，图~\ref{fig:pgap}）的�
   \item \textbf{数据与标签}：仅 229 条独立波形，实验族与金属/工况分布不均衡（长程温度仅 2 条）；元数据 Ra/转速缺失严重（有效数仅 83/212、57/212）；$\mu$ 标签由规则管线 v5 生成而非独立计量金标准，v2/APP/v5 三版本差异使标签存在约 0.02--0.04 的固有噪声。
   \item \textbf{模型}：深度时序模型在 227 条样本上明显弱于物理特征模型；PGAP-Net 的注意力弱监督来自 v5 稳态区间，虽在测试折上评估 IoU，但本质仍是对规则先验的蒸馏，并非完全无监督发现；其注意力定位精度（IoU $\approx0.28$）与 Oracle（$R^2=0.686$）仍有差距。
   \item \textbf{评估与泛化}：分组 CV 与留一族外推表明模型在未见实验族（特别是速度族、组合(Z)）上泛化有限；质量分类 AUC 仅约 0.70--0.75，阈值与类权重仍有优化空间；受公开同口径数据缺失与时间限制，未做独立外部数据集验证。
-  \item \textbf{系统}：上传新 CSV 时的基线目前采用启发式估计，与 v5 基线存在一定偏差，可能影响未知文件的预测一致性；3D 运动视口与 Blender 参考影片均为基于力累积与惯性微动的名义位移演示，不含真实位移编码器；历史表头解析器曾误判带序列号前缀的 Z 轴列，导致冻结模型训练特征中 az/gz 恒为 0，新解析器已修复并支持中英文、带单位与无表头列序，推理端暂按缺失处理保持分布一致，下一版重训启用 Z 轴；桌面端已支持本地推理与 CSV 拖拽导入，但尚未接入实时采集、在线学习与装置端部署。
+  \item \textbf{系统}：上传新 CSV 时的基线目前采用启发式估计，与 v5 基线存在一定偏差（工作台已提供基线微调滑块供现场校准）；3D 运动视口与 Blender 5.3.1 电影级参考片均为基于力累积与惯性微动的名义位移演示，不含真实位移编码器；不确定度区间已从早期启发式升级为基于 5 折分组 OOF 残差的 Mondrian 共形预测，在目标 90\% 置信度下实现总体 %%CONF_COV_ALL%%\%（$q_{90}=\pm%%CONF_Q90_ALL%%$）、可用层 %%CONF_COV_OK%%\%（$q_{90}=\pm%%CONF_Q90_OK%%$）、复核层 %%CONF_COV_RV%%\%（$q_{90}=\pm%%CONF_Q90_RV%%$）的有限样本覆盖保障；桌面端 v3.0 现已重构为 Aurora Telemetry Studio（深空黑曜石极光精密仪器界面，含 17 帧 Cycles 多视角 60 fps 3D 舞台、共形游标尺与三模态示波器），并支持 ONNX 5 折离线推理与 CSV 拖拽导入，尚未接入在线实时硬件采集与端侧持续学习。
 \end{itemize}
 
 % ============================== 第5章 ==============================
@@ -558,9 +558,9 @@ PGAP-Net（Physics-Guided Attention Pooling Network，图~\ref{fig:pgap}）的�
 本项目完成了从原始 CSV 到可复现数据工程、多任务模型、消融分析、可解释性与交互工作台的完整闭环，主要结论如下：
 \begin{enumerate}[leftmargin=2em,itemsep=2pt]
   \item \textbf{数据工程}：完成 408 个原始 CSV 到 229 条独立波形、227 条有效 $\mu$ 与 96 维物理/信号特征的可复现构建，发现并量化了重复副本与三版标签口径不一致问题；通过 SHA256 去重、统一 v5 标签与标签版本审计，为后续建模提供了可信的数据基础。
-  \item \textbf{主任务}：构建了覆盖物理基线、经典/物理模型、深度时序模型与质量分类的系统对比。物理特征集成模型取得最优 $\mu$ 预测（MAE $=0.0289\pm0.0006$、$R^2=0.631\pm0.019$），显著优于 B0-simple 全段均值基线（MAE $=0.0512$）与全部端到端深度模型（最优深度基线 CNN-BiGRU MAE $=0.0347$；PGAP-Net 0.0332）；在质量可用子集上 $R^2$ 达 0.717。
-  \item \textbf{注意力与物理读数}：提出并实现了 PGAP-Net，用可解释注意力实现 $\mu=\sum_t\alpha_t(F_t-b)/N$ 的物理读数；通过均匀注意力 / 学习注意力 / Oracle 消融（$R^2$：0.020 $\rightarrow$ 0.402 $\rightarrow$ 0.686）定量揭示了稳态定位这一核心瓶颈。
-  \item \textbf{质量评估与应用}：完成信号质量弱监督判别研究（逻辑回归正类 F1 $=0.586$，GradientBoosting ROC-AUC $=0.758$、RandomForest 0.754），并将预测、质量门、稳态注意力、物理指标与自动诊断、批量分析与数据总览整合为包含 4 个页面（智能读数、批量分析、数据总览、模型与说明）的 FrictionLab AI 本地桌面工作台（液态玻璃界面、可独立打包），内嵌按当前 CSV 实时重建的 3D 冰面滑块视口与近似 90\% 区间/OOD 提示，支持 JSON/CSV 结果导出。
+  \item \textbf{主任务}：构建了覆盖物理基线、经典/物理模型、深度时序模型与质量分类的系统对比。物理特征集成模型取得最优 $\mu$ 预测（MAE $=%%BEST_MAE%%\pm%%BEST_MAE_STD%%$、$R^2=%%BEST_R2%%\pm%%BEST_R2_STD%%$），显著优于 B0-simple 全段均值基线（MAE $=0.0512$）与全部端到端深度模型（最优深度基线 CNN-BiGRU MAE $=0.0347$；PGAP-Net v3 %%PGAP_MAE%%）；在质量可用子集上 $R^2$ 达 %%OK_R2%%。
+  \item \textbf{注意力与物理读数}：提出并实现了 PGAP-Net v3，用温度缩放聚焦注意力实现 $\mu=\sum_t\alpha_t(F_t-b)/N$ 的端到端物理读数；通过均匀注意力 / 学习注意力 / Oracle 消融（$R^2$：0.020 $\rightarrow$ %%PGAP_R2%% $\rightarrow$ 0.686）定量揭示了稳态定位这一核心瓶颈。
+  \item \textbf{质量评估与应用}：完成信号质量弱监督判别研究（逻辑回归正类 F1 $=0.586$，LR+GBDT 校准集成 ROC-AUC $=%%Q_ENS_AUC%%$），并引入 Mondrian 共形预测实现 %%CONF_COV_ALL%%\% 实测覆盖率；将全部能力整合为 Aurora Telemetry Studio v3.0 本地桌面工作台（60 fps 17 帧 Cycles 3D 舞台、共形游标尺、三模态示波器与 ONNX 5 折离线推理）。
 \end{enumerate}
 
 \subsection{创新点}
@@ -612,15 +612,19 @@ PGAP-Net（Physics-Guided Attention Pooling Network，图~\ref{fig:pgap}）的�
 cd 02_代码
 pip install -r requirements.txt
 python src/data_build.py            # 数据工程：408 -> 229，标签/特征/审计图
-python src/models_classic.py        # E1/E2/E4/E5 经典模型与消融
+python src/models_classic.py        # E1/E2/E4/E5 经典模型、共形校准与质量集成
 python src/deep_models.py --stage main
-python src/pgap_net.py              # PGAP-Net 5 折
+python src/pgap_net.py              # PGAP-Net v3 5 折训练与 Platt 校准
 python src/deep_models.py --stage quality
 python src/interpret.py             # E6 可解释性与结果汇总
+python src/export_pgap_onnx.py      # 导出 5 折 ONNX 推理模型与精度校验
 python src/make_figures.py          # 出版级图表
-python src/desktop_app.py           # 启动本地桌面工作台（或双击 启动工作台.bat）
-python src/build_ppt.py             # 生成汇报 PPT（默认匿名公开版；--personal 生成署名提交版）
-python src/build_report_latex.py    # 生成并编译本报告（默认匿名公开版；--personal 生成署名版）
+python src/desktop_app.py           # 启动 Aurora Telemetry Studio v3.0 桌面端
+python src/build_report_latex.py    # 生成并编译本报告（--personal 生成署名版）
+python src/build_ppt.py             # 生成 16 页汇报 PPT（--personal 生成署名版）
+python src/build_video.py           # 合成 1080p 汇报视频（<= 175 s）
+python packaging\build_exe.py       # PyInstaller 独立桌面端打包
+python packaging\build_installer.py # Inno Setup 6 Windows 安装包构建
 \end{lstlisting}
 
 %%TABLE_CODEFILES%%
@@ -636,10 +640,10 @@ python src/build_report_latex.py    # 生成并编译本报告（默认匿名公
 \begin{itemize}[leftmargin=2em,itemsep=2pt]
   \item 数据规模：原始 408 CSV $\rightarrow$ 结果行去重 244 $\rightarrow$ SHA256 独立波形 229 $\rightarrow$ $\mu$ 有效 227 $\rightarrow$ 质量可用 162 / 需复核 67；
   \item 标签分布：$\mu$ 均值 0.1248、标准差 0.0710、中位数 0.1124、范围 0.030--0.484；v2 与 APP 重合 166 条，$r=0.661$、MAE $=0.042$；
-  \item 主任务 E1：最优集成 MAE $=0.0289\pm0.0006$、$R^2=0.631\pm0.019$（3 种子均值）；可用子集 MAE $=0.0277$、$R^2=0.717$；
-  \item 消融 E2/E3：仅力特征 MAE 0.0305 / $R^2$ 0.546；注意力 R² 0.020 / 0.402 / 0.686；注意力 IoU $0.284\pm0.184$；
-  \item 质量 E5：逻辑回归 F1$_{\text{pos}}=0.586$；GradientBoosting AUC 0.758（RF 0.754）；无监督 IsolationForest AUC 0.575；QualityCNN AUC 0.603；
-  \item 系统：\texttt{python src/desktop\_app.py}（或双击 \texttt{启动工作台.bat}）启动本地桌面工作台后，可在“智能读数”页选择样例或导入 CSV；样例 000 预测 $\mu=0.0624$，与 v5 标签 0.0648 误差 $-0.0024$。
+  \item 主任务 E1：最优集成 MAE $=%%BEST_MAE%%\pm%%BEST_MAE_STD%%$、$R^2=%%BEST_R2%%\pm%%BEST_R2_STD%%$；可用子集 MAE $=%%OK_MAE%%$、$R^2=%%OK_R2%%$；
+  \item 消融 E2/E3：仅力特征 MAE 0.0305 / $R^2$ 0.546；注意力 $R^2$ 0.020 / %%PGAP_R2%% / 0.686；注意力 IoU $%%IOU_MEAN%%\pm%%IOU_STD%%$；
+  \item 质量 E5：逻辑回归 F1$_{\text{pos}}=0.586$；LR+GBDT 校准集成 AUC $=%%Q_ENS_AUC%%$（Acc $=%%Q_ENS_ACC%%$）；无监督 IsolationForest AUC 0.575；QualityCNN AUC 0.603；
+  \item 系统：Aurora Telemetry Studio v3.0 桌面工作台（ONNX 5 折离线推理，Mondrian 90\% 共形实测覆盖 %%CONF_COV_ALL%%\%）；样例 000 预测 $\mu=0.0636$（误差 $-0.0012$，风险 28.6\% 判为可用）。
 \end{itemize}
 所有这些数值均由仓库中的 \texttt{outputs/metrics/*.csv} 与 \texttt{results\_summary.json} 自动核对生成，避免手工抄录误差。
 

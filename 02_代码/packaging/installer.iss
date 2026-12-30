@@ -2,7 +2,7 @@
 ; 编译：python packaging/build_installer.py  或  ISCC.exe packaging/installer.iss
 
 #define MyAppName "FrictionLab AI"
-#define MyAppVersion "2.2.0"
+#define MyAppVersion "3.0.0"
 #define MyAppPublisher "FrictionLab AI Project Team"
 #define MyAppURL "https://github.com/Tangseng525/frictionlab-ai"
 #define MyAppExeName "FrictionLabAI.exe"
@@ -35,11 +35,11 @@ Compression=lzma2/max
 SolidCompression=yes
 UninstallDisplayName={#MyAppName} {#MyAppVersion}
 UninstallDisplayIcon={app}\{#MyAppExeName}
-VersionInfoVersion=2.2.0.0
+VersionInfoVersion=3.0.0.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName} Windows Installer
 VersionInfoProductName={#MyAppName}
-VersionInfoProductVersion=2.2.0.0
+VersionInfoProductVersion=3.0.0.0
 LicenseFile=..\..\LICENSE
 SetupLogging=yes
 CloseApplications=yes

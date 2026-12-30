@@ -67,13 +67,15 @@ def fig_all_models():
     # 短名称
     ren = {
         "物理基线(B0-simple 全段均值)": "物理基线 B0-simple",
-        "集成(Physics-Huber 0.6 + GBR-Huber 0.4)": "集成模型 (PH 0.6 + GBH 0.4)",
+        "集成(Physics-Huber 0.4 + GBR-力58 0.6)": "集成 (PH 0.4 + GBR-力58 0.6)",
+        "集成(Physics-Huber 0.6 + GBR-Huber 0.4)": "集成 (PH 0.6 + GBH 0.4)",
+        "GBR-Huber(力58维)": "GBR-Huber (力58维)",
         "Physics-Huber": "Physics-Huber",
         "GBR-Huber": "GBR-Huber",
         "HistGradientBoosting": "HistGradientBoosting",
         "RandomForest": "RandomForest",
         "ExtraTrees": "ExtraTrees",
-        "PGAP-Net": "PGAP-Net (本文)",
+        "PGAP-Net": "PGAP-Net v3 (本文)",
     }
     names = [ren.get(x, x) for x in e1["model"]]
     vals = e1["MAE_mean"].values
@@ -229,69 +231,84 @@ def fig_attention_examples():
 
 
 def fig_quality():
-    e5 = pd.read_csv(MET / "e5_quality_summary.csv")
-    e5d = pd.read_csv(MET / "e5_deep_quality.csv"); pool = e5d[e5d["fold"] == -1].iloc[0]
     ds = pd.read_csv(DATA / "dataset.csv", encoding="utf-8-sig", dtype={"id": str})
-    q = ds["quality_label"].astype(int).values
-    from sklearn.linear_model import LogisticRegression
-    from sklearn.preprocessing import StandardScaler
     feats = pd.read_csv(DATA / "features.csv", encoding="utf-8-sig", dtype={"id": str})
     fcols = [c for c in feats.columns if c != "id"]
-    # 直接从 e5_quality_oof.csv 复现 OOF 概率：读取各模型每折？简化：重新读取 predictions 中已有的未保存概率不完整，
-    # 这里用已有 e5_quality_folds.csv 无法恢复曲线；改为按原脚本同样的 5 折 seed42 重新拟合（仅用于画图，速度快）。
-    from models_classic import make_clf_models, clf_metrics
-    from sklearn.model_selection import StratifiedGroupKFold
     X = feats[fcols].astype(float).values
+    q = ds["quality_label"].astype(int).values
     groups = (ds["实验族"].astype(str) + "|" + ds["文件名工况码"].astype(str)).values
+    e5 = pd.read_csv(MET / "e5_quality_summary.csv").set_index("model")
+
+    from models_classic import make_clf_models
+    from sklearn.model_selection import StratifiedGroupKFold
     n_pos = int(q.sum()); n_neg = len(q) - n_pos
     seeds = [42, 2025, 2026]
-    model_names = ["LogisticRegression", "RandomForest", "ExtraTrees", "HistGradientBoosting"]
-    probs = {name: [] for name in model_names}
+    base_names = ["LogisticRegression", "GradientBoosting", "RandomForest", "ExtraTrees", "HistGradientBoosting"]
+    probs = {nm: [] for nm in base_names}
     for seed in seeds:
         splits = list(StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed).split(X, q, groups))
         models = make_clf_models(seed, n_neg / max(n_pos, 1))
-        for name in model_names:
+        for nm in base_names:
+            if nm not in models:
+                continue
             oof = np.full(len(q), np.nan)
             for tr, te in splits:
-                m = models[name]()
-                if name == "HistGradientBoosting":
+                m = models[nm]()
+                if nm == "HistGradientBoosting":
                     sw = np.where(q[tr] == 1, n_neg / max(n_pos, 1), 1.0)
                     m.fit(X[tr], q[tr], sample_weight=sw)
                 else:
                     m.fit(X[tr], q[tr])
                 oof[te] = m.predict_proba(X[te])[:, 1]
-            probs[name].append(oof)
-    oof_avg = {name: np.mean(probs[name], axis=0) for name in model_names}
-    fig, axes = plt.subplots(1, 2, figsize=(11.2, 4.3), constrained_layout=True)
-    palette = [PRIMARY, SECONDARY, ACCENT, GREEN, VIOLET, SLATE]
-    for i, name in enumerate(model_names):
-        oof = oof_avg[name]
-        fpr, tpr, _ = roc_curve(q, oof)
-        axes[0].plot(fpr, tpr, lw=1.9, color=palette[i % len(palette)], label=name)
-        pr_p, pr_r, _ = precision_recall_curve(q, oof)
-        axes[1].plot(pr_r, pr_p, lw=1.9, color=palette[i % len(palette)], label=name)
+            probs[nm].append(oof)
+    oof_avg = {nm: np.mean(v, axis=0) for nm, v in probs.items() if v}
+    if "LogisticRegression" in oof_avg and "GradientBoosting" in oof_avg:
+        oof_avg["LR+GBDT校准集成"] = 0.5 * oof_avg["LogisticRegression"] + 0.5 * oof_avg["GradientBoosting"]
+
+    fig, axes = plt.subplots(1, 2, figsize=(11.8, 4.6), constrained_layout=True)
+    palette = {
+        "LR+GBDT校准集成": "#D97706",
+        "GradientBoosting": "#1E40AF",
+        "RandomForest": "#3B82F6",
+        "LogisticRegression": "#0E9F8A",
+        "ExtraTrees": "#7A5AD6",
+        "HistGradientBoosting": "#64748B",
+    }
+    order = [m for m in ["LR+GBDT校准集成", "GradientBoosting", "RandomForest",
+                         "LogisticRegression", "ExtraTrees", "HistGradientBoosting"] if m in oof_avg]
+    for name in order:
+        pv = oof_avg[name]
+        auc_txt = f"{float(e5.loc[name, 'ROC_AUC_mean']):.3f}" if name in e5.index else f"{roc_auc_score(q, pv):.3f}"
+        lw = 2.4 if name == "LR+GBDT校准集成" else 1.65
+        col = palette.get(name, SLATE)
+        fpr, tpr, _ = roc_curve(q, pv)
+        axes[0].plot(fpr, tpr, lw=lw, color=col, label=f"{name} (AUC={auc_txt})")
+        pr_p, pr_r, _ = precision_recall_curve(q, pv)
+        axes[1].plot(pr_r, pr_p, lw=lw, color=col, label=name)
     axes[0].plot([0, 1], [0, 1], ls="--", color="#94A3B8", lw=1.1)
-    axes[0].set_xlabel("假正率 FPR"); axes[0].set_ylabel("真正率 TPR"); axes[0].set_title("E5 质量分类 ROC 曲线（3 种子平均 OOF）")
-    axes[0].legend(loc="lower right", fontsize=8.5, frameon=False)
-    axes[1].set_xlabel("召回率 Recall"); axes[1].set_ylabel("精确率 Precision"); axes[1].set_title("E5 质量分类 PR 曲线（3 种子平均 OOF）")
-    axes[1].legend(loc="upper right", fontsize=8.5, frameon=False)
+    axes[0].set_xlabel("假正率 FPR"); axes[0].set_ylabel("真正率 TPR")
+    axes[0].set_title("E5 质量分类 ROC 曲线（3 种子平均 AUC）")
+    axes[0].legend(loc="lower right", fontsize=8.3, frameon=False)
+    axes[1].set_xlabel("召回率 Recall"); axes[1].set_ylabel("精确率 Precision")
+    axes[1].set_title("E5 质量分类 PR 曲线（3 种子平均 OOF）")
+    axes[1].legend(loc="upper right", fontsize=8.3, frameon=False)
     for ax in axes:
         style_ax(ax, "both")
     save(fig, "fig_quality_roc_pr.png")
 
-    # 混淆矩阵（LogisticRegression，3 种子平均 OOF）
-    oof = oof_avg["LogisticRegression"]
-    cm = confusion_matrix(q, (oof >= 0.5).astype(int))
-    fig, ax = plt.subplots(figsize=(4.5, 3.9), constrained_layout=True)
-    im = ax.imshow(cm, cmap="Blues")
+    best_name = "LR+GBDT校准集成" if "LR+GBDT校准集成" in oof_avg else order[0]
+    oof_cm = oof_avg[best_name]
+    cm = confusion_matrix(q, (oof_cm >= 0.5).astype(int))
+    fig, ax = plt.subplots(figsize=(4.6, 4.0), constrained_layout=True)
+    ax.imshow(cm, cmap="Blues")
     for i in range(2):
         for j in range(2):
-            pct = cm[i, j] / cm[i].sum() * 100
+            pct = cm[i, j] / max(cm[i].sum(), 1) * 100
             ax.text(j, i, f"{cm[i, j]}\n({pct:.1f}%)", ha="center", va="center", fontsize=12,
                     color="white" if cm[i, j] > cm.max() * 0.55 else "#0F172A")
     ax.set_xticks([0, 1]); ax.set_yticks([0, 1])
     ax.set_xticklabels(["预测可用", "预测需复核"]); ax.set_yticklabels(["真实可用", "真实需复核"])
-    ax.set_title("LogisticRegression 质量分类混淆矩阵（3 种子平均 OOF）")
+    ax.set_title(f"{best_name} 混淆矩阵（OOF）")
     ax.grid(False)
     save(fig, "fig_quality_confusion.png")
 
@@ -308,7 +325,7 @@ def fig_error_physics():
     fig, axes = plt.subplots(1, 3, figsize=(13.2, 4.0), constrained_layout=True)
     ax = axes[0]
     bp = [df.loc[df["quality_label"] == 0, "ae"].values, df.loc[df["quality_label"] == 1, "ae"].values]
-    b = ax.boxplot(bp, labels=["可用 (162)", "需复核 (65)"], patch_artist=True, widths=0.5,
+    b = ax.boxplot(bp, tick_labels=["可用 (162)", "需复核 (65)"], patch_artist=True, widths=0.5,
                    boxprops=dict(facecolor="#DBEAFE", edgecolor=PRIMARY),
                    medianprops=dict(color=ACCENT, lw=1.8),
                    whiskerprops=dict(color="#475569"), capprops=dict(color="#475569"),
@@ -367,15 +384,30 @@ def fig_error_physics():
 
 
 def fig_architecture():
+    sm = json.loads((MET / "results_summary.json").read_text(encoding="utf-8")) if (MET / "results_summary.json").exists() else {}
+    cf_p = OUT / "models" / "conformal_cal.json"
+    cf = json.loads(cf_p.read_text(encoding="utf-8")) if cf_p.exists() else {}
+    best_mae = float(sm.get("e1_best_mae", 0.0284))
+    best_r2 = float(sm.get("e1_best_r2", 0.6341))
+    cov90 = float((cf.get("all") or {}).get("coverage", 0.907)) * 100.0
+    eq = {int(x["quality_label"]): x for x in (sm.get("error_by_quality") or [])}
+    r2_ok = float(eq.get(0, {}).get("R2", 0.703))
+    dm = {x["model"]: x for x in (sm.get("deep_models") or [])}
+    pg_mae = float(dm.get("PGAP-Net", {}).get("MAE_mean", 0.0309))
+    pg_r2 = float(dm.get("PGAP-Net", {}).get("R2_mean", 0.489))
+    iou_m = float((sm.get("attention") or {}).get("iou_mean", 0.273))
+    q_top = sm.get("e5_quality_top") or []
+    q_auc = max((float(x.get("ROC_AUC_mean", 0.0)) for x in q_top), default=0.774)
+
     fig, ax = plt.subplots(figsize=(13.6, 5.4))
     ax.set_xlim(0, 13.6); ax.set_ylim(0, 5.4); ax.axis("off")
 
-    def card(x, y, w, h, title, lines, fc="#EFF6FF", ec=PRIMARY, tsize=11.5, bsize=9.5, title_color="#1E3A8A"):
+    def card(x, y, w, h, title, lines, fc="#EFF6FF", ec=PRIMARY, tsize=11.5, bsize=9.4, title_color="#1E3A8A"):
         ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.04,rounding_size=0.10",
                                     linewidth=1.5, edgecolor=ec, facecolor=fc, zorder=2))
         ax.text(x + w / 2, y + h - 0.25, title, ha="center", va="top", fontsize=tsize, fontweight="bold", color=title_color)
         ax.text(x + w / 2, y + h - 0.68, "\n".join(lines), ha="center", va="top", fontsize=bsize,
-                color="#334155", linespacing=1.65)
+                color="#334155", linespacing=1.62)
 
     def arr(x1, y1, x2, y2, c="#475569"):
         ax.annotate("", xy=(x2, y2), xytext=(x1, y1),
@@ -384,19 +416,13 @@ def fig_architecture():
     w, gap = 2.42, 0.28
     xs = [0.2 + i * (w + gap) for i in range(5)]
     y0, h = 0.35, 4.65
-    # 1 原始数据
     card(xs[0], y0, w, h, "① 原始数据", ["408 个 CSV", "力传感器", "三轴加速度", "三轴角速度", "温度 / 时间", "10 个实验族"], fc="#F8FAFC", ec="#64748B")
-    # 2 数据工程
     card(xs[1], y0, w, h, "② 数据工程", ["SHA256 去重", "→ 229 条独立波形", "μ 有效 227 条", "v5 核心统一标签", "质量标签 162 / 67", "三版本标签审计"], fc="#EFF6FF", ec=PRIMARY)
-    # 3 时序与特征
-    card(xs[2], y0, w, h, "③ 时序与特征", ["整记录重采样", "192 点 × 8 通道", "13 维上下文", "96 维特征（5 组）", "核心 f_act_q25", "与 μ 的 ρ = 0.755"], fc="#EFF6FF", ec=PRIMARY)
-    # 4 模型对比（上下两个子卡片）
+    card(xs[2], y0, w, h, "③ 时序与特征", ["整记录重采样", "192 点 × 8 通道", "13 维上下文", "96 维特征（5 组）", "核心 f_act_q25", f"与 μ 的 ρ = {float(sm.get('spearman_act_q25_mu', 0.755)):.3f}"], fc="#EFF6FF", ec=PRIMARY)
     x4 = xs[3]
-    card(x4, 2.85, w, 2.15, "④A 经典 / 物理 / 集成", ["Physics-Huber（4 参数）", "GBR-Huber（96 维特征）", "集成 0.6·PH + 0.4·GBH", "MAE 0.0291 · R² 0.627", "可用子集 R² = 0.718"], fc="#EEF2FF", ec=PRIMARY, tsize=10.2, bsize=8.9)
-    card(x4, y0, w, 2.15, "④B 深度时序模型", ["1D-CNN · BiGRU", "CNN-BiGRU · PGAP-Net", "PGAP 物理读数", "μ = Σα·(F−b)/N", "最佳 R² = 0.341 · IoU 0.264"], fc="#FFF7ED", ec=ACCENT, tsize=10.2, bsize=8.9)
-    # 5 评估与工作台
-    card(xs[4], y0, w, h, "⑤ 评估与应用", ["E1 模型对比", "E2 输入消融", "E3 注意力消融", "E4 协议与标签审计", "E5 质量判别 · E6 解释", "Oracle R² = 0.686", "FrictionLab AI 桌面工作台", "4 页面 · Blender 3D 影片"], fc="#ECFDF5", ec=GREEN, tsize=11.5, bsize=9.0)
-    # 箭头：列间主流程
+    card(x4, 2.85, w, 2.15, "④A 物理特征与集成", ["Physics-Huber（4 参数）", "GBR-Huber（力58维）", "集成 0.4·PH + 0.6·GBR58", f"MAE {best_mae:.4f} · R² {best_r2:.3f}", f"可用子集 R² = {r2_ok:.3f}"], fc="#EEF2FF", ec=PRIMARY, tsize=10.2, bsize=8.7)
+    card(x4, y0, w, 2.15, "④B PGAP-Net v3", ["3 块膨胀残差（89.6k）", "温度缩放聚焦注意力", "端到端物理读数 + 校准", f"MAE {pg_mae:.4f} · R² {pg_r2:.3f}", f"稳态 IoU = {iou_m:.3f}"], fc="#FFF7ED", ec=ACCENT, tsize=10.2, bsize=8.7)
+    card(xs[4], y0, w, h, "⑤ 评估与桌面端 v3.0", ["E1–E6 消融与误差分析", f"Mondrian 90% 覆盖 {cov90:.1f}%", f"LR+GBDT AUC {q_auc:.3f}", "60fps 17 帧 Cycles 视口", "ONNX 5 折离线推理", "极地蓝金液态玻璃 UI", "Win 安装包 / CI 可复现"], fc="#ECFDF5", ec=GREEN, tsize=11.0, bsize=8.8)
     for i in range(2):
         arr(xs[i] + w, 2.65, xs[i + 1], 2.65)
     arr(xs[2] + w, 3.55, xs[3], 3.55, PRIMARY)
@@ -406,27 +432,27 @@ def fig_architecture():
 
 
 def fig_pgap():
-    fig, ax = plt.subplots(figsize=(13.0, 4.4))
-    ax.set_xlim(0, 13.0); ax.set_ylim(0, 4.4); ax.axis("off")
+    fig, ax = plt.subplots(figsize=(13.2, 4.5))
+    ax.set_xlim(0, 13.2); ax.set_ylim(0, 4.5); ax.axis("off")
 
     def box(x, y, w, h, title, sub, fc, ec):
         ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.04,rounding_size=0.1", lw=1.4, ec=ec, fc=fc, zorder=2))
         ax.text(x + w / 2, y + h - 0.22, title, ha="center", va="top", fontsize=11.5, fontweight="bold", color="#1E3A8A")
-        ax.text(x + w / 2, y + h - 0.58, sub, ha="center", va="top", fontsize=9.4, color="#334155", linespacing=1.5)
+        ax.text(x + w / 2, y + h - 0.58, sub, ha="center", va="top", fontsize=9.2, color="#334155", linespacing=1.52)
 
     def arr(x1, y1, x2, y2, c="#475569", rad=0.0):
         ax.annotate("", xy=(x2, y2), xytext=(x1, y1),
                     arrowprops=dict(arrowstyle="-|>", color=c, lw=1.7, shrinkA=2, shrinkB=2,
                                     connectionstyle=f"arc3,rad={rad}"), zorder=1)
 
-    box(0.2, 1.65, 1.95, 1.75, "输入", "8 通道 × 192 点\n+ 13 维上下文\n(掩码/dt/时长/N/fs)", "#F8FAFC", "#64748B")
-    box(2.65, 1.55, 2.55, 1.95, "共享编码器", "Stem Conv1D(8→32)\n+ 3 × Residual Dilated\nConv1D (64; d=1/2/4)\nGroupNorm + GELU", "#EFF6FF", PRIMARY)
-    box(5.85, 2.55, 3.05, 1.55, "稳态注意力头", "Conv1D(64→1) → sigmoid\n归一化 α_t = σ_t / Σσ_t\n弱监督：BCE + 0.5 Dice", "#FFF7ED", ACCENT)
-    box(5.85, 0.35, 3.05, 1.75, "质量多任务头", "z = Σ α_t h_t, 与上下文 c 拼接\nMLP(77→64→1) → 质量 logit\n加权 BCE（λ_q = 0.2）", "#ECFDF5", GREEN)
-    box(9.45, 2.55, 3.3, 1.55, "物理读数层（无自由参数）", "μ_PGAP = Σ_t α_t · ((F_t − b)/N)\n(F_t − b)/N 为物理归一化力\n输出尺度与含义明确", "#F5F3FF", VIOLET)
-    box(9.45, 0.35, 3.3, 1.75, "损失函数", "L = L_BCE(σ, m_steady)\n   + 0.5·L_Dice\n   + 0.2·L_BCE,quality\n参数量 89,634；5 折集成推理", "#EEF2FF", PRIMARY)
-    arr(2.15, 2.52, 2.65, 2.52); arr(5.2, 2.52, 5.85, 3.0, ACCENT); arr(5.2, 2.25, 5.85, 1.45, GREEN)
-    arr(8.9, 3.25, 9.45, 3.25, VIOLET); arr(8.9, 1.25, 9.45, 1.25, PRIMARY)
+    box(0.2, 1.65, 1.95, 1.8, "输入", "8 通道 × 192 点\n+ 13 维上下文\n(掩码/dt/时长/N/fs)", "#F8FAFC", "#64748B")
+    box(2.65, 1.55, 2.55, 2.0, "共享 3 块编码器", "Stem Conv1D(8→32)\n+ 3 × Residual Dilated\nConv1D (64; d=1/2/4)\nGroupNorm + GELU", "#EFF6FF", PRIMARY)
+    box(5.85, 2.55, 3.1, 1.6, "温度缩放注意力头", "Conv1D(64→1) / τ (τ∈[0.5,3])\n→ Softmax 聚焦权重 α_t\n弱监督：BCE + Dice + 熵正则", "#FFF7ED", ACCENT)
+    box(5.85, 0.35, 3.1, 1.75, "校准质量多任务头", "z = Σ α_t h_t, 与上下文拼接\nMLP(77→64→1) → 质量 logit\n折内 Platt 概率校准", "#ECFDF5", GREEN)
+    box(9.5, 2.55, 3.4, 1.6, "物理读数层（端到端监督）", "μ_PGAP = Σ_t α_t · ((F_t − b)/N)\n无自由回归参数 · 尺度严格一致\n联合 L_reg(Huber) 反向聚焦 α_t", "#F5F3FF", VIOLET)
+    box(9.5, 0.35, 3.4, 1.75, "PGAP-Net v3 联合损失", "L = 20·L_reg + 0.8·L_BCE\n  + 0.5·L_Dice + 0.2·L_q\n  + 0.02·L_ent\n参数量 89,635 · ONNX 5 折推理", "#EEF2FF", PRIMARY)
+    arr(2.15, 2.55, 2.65, 2.55); arr(5.2, 2.55, 5.85, 3.05, ACCENT); arr(5.2, 2.25, 5.85, 1.45, GREEN)
+    arr(8.95, 3.3, 9.5, 3.3, VIOLET); arr(8.95, 1.25, 9.5, 1.25, PRIMARY)
     arr(7.4, 2.55, 7.4, 2.1, ACCENT)
     save(fig, "fig_pgap_architecture.png")
 

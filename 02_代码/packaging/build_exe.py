@@ -53,7 +53,7 @@ def main() -> None:
         "--add-data", "assets/ui;app/assets/ui",
         "--add-data", "assets/fonts/static;app/assets/fonts/static",
         "--add-data", "outputs/models;app/outputs/models",
-        "--add-data", "outputs/metrics/feature_importance_rf.csv;app/outputs/metrics",
+        "--add-data", "outputs/metrics;app/outputs/metrics",
         "src/desktop_app.py",
     ]
     print("[build] pyinstaller ...")

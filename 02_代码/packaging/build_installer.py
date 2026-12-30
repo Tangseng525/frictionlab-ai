@@ -9,7 +9,7 @@
   python packaging/build_installer.py
 
 输出：
-  dist/installer/FrictionLabAI_Setup_v2.2.0.exe
+  dist/installer/FrictionLabAI_Setup_v3.0.0.exe
   dist/installer/SHA256SUMS.txt
   并复制到仓库根目录 `提交/`（本地评分提交目录，已 gitignore）。
 """
@@ -22,7 +22,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-VERSION = "2.2.0"
+VERSION = "3.0.0"
 PKG_DIR = Path(__file__).resolve().parent
 APP_DIR = PKG_DIR.parent
 DIST_APP = APP_DIR / "dist" / "FrictionLabAI"
